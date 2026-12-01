@@ -38,7 +38,7 @@ final class DocumentRegistry implements Countable
     /** @var array<class-string, array<string, object>> */
     private array $identityMap = [];
 
-    public function __construct(private readonly Configuration $config)
+    public function __construct(private readonly ?Configuration $config = null)
     {
         $this->objectStates = new SplObjectStorage();
     }
@@ -187,7 +187,7 @@ final class DocumentRegistry implements Countable
             if ($existingDocument !== $document && ! $class->isEmbeddedDocument) {
                 $identifier = $this->getObjectState($document)?->identifier;
 
-                if ($this->config->isRejectIdCollisionInIdentityMapEnabled()) {
+                if ($this->config?->isRejectIdCollisionInIdentityMapEnabled() ?? false) {
                     throw DocumentIdentityCollisionException::create($existingDocument, $document, $identifier);
                 }
 

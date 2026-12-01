@@ -149,6 +149,29 @@ class DocumentRegistryTest extends UnitTestCase
         self::assertStringContainsString($id, $errors[0]);
     }
 
+    public function testAddToIdentityMapWithoutConfigurationTriggersDeprecation(): void
+    {
+        $registry = new DocumentRegistry();
+
+        $class = $this->dm->getClassMetadata(CmsUser::class);
+        $id    = (string) new ObjectId();
+
+        $first                                                = new CmsUser();
+        $registry->getOrCreateObjectState($first)->identifier = $id;
+        self::assertTrue($registry->addToIdentityMap($class, $first));
+
+        $second                                                = new CmsUser();
+        $registry->getOrCreateObjectState($second)->identifier = $id;
+
+        $result = $this->captureDeprecationMessages(
+            static fn () => $registry->addToIdentityMap($class, $second),
+            $errors,
+        );
+
+        self::assertFalse($result);
+        self::assertCount(1, $errors);
+    }
+
     public function testAddToIdentityMapThrowsForDuplicateIdentifierWhenEnabled(): void
     {
         $this->config->setRejectIdCollisionInIdentityMap(true);
