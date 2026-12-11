@@ -1273,6 +1273,7 @@ final class UnitOfWork implements PropertyChangedListener
      * @phpstan-param T $document
      *
      * @throws InvalidArgumentException
+     * @throws DocumentIdentityCollisionException
      *
      * @template T of object
      */
