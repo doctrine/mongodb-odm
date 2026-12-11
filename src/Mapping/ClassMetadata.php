@@ -49,7 +49,6 @@ use function array_key_exists;
 use function array_keys;
 use function array_map;
 use function array_pop;
-use function assert;
 use function class_exists;
 use function constant;
 use function count;
@@ -2584,6 +2583,9 @@ use const PHP_VERSION_ID;
             }
         }
 
+        $mapping['isOwningSide']  = true;
+        $mapping['isInverseSide'] = false;
+
         if (isset($mapping['version'])) {
             $mapping['notSaved'] = true;
             $this->setVersionMapping($mapping);
@@ -2594,8 +2596,6 @@ use const PHP_VERSION_ID;
             $this->setLockMapping($mapping);
         }
 
-        $mapping['isOwningSide']  = true;
-        $mapping['isInverseSide'] = false;
         if (isset($mapping['reference'])) {
             if (isset($mapping['inversedBy']) && $mapping['inversedBy']) {
                 $mapping['isOwningSide']  = true;
@@ -2935,8 +2935,7 @@ use const PHP_VERSION_ID;
             }
 
             // Use the backing type of the enum for the mapping type
-            $type = $reflection->getBackingType();
-            assert($type instanceof ReflectionNamedType);
+            $type                = $reflection->getBackingType();
             $mapping['enumType'] = $reflection->getName();
         }
 
