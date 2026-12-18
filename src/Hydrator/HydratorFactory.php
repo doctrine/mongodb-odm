@@ -182,25 +182,7 @@ EOF
                 }
             }
 
-            if ($mapping['type'] === 'date') {
-                $code .= sprintf(
-                    <<<'EOF'
-
-        // Field(type: "date")
-        if (array_key_exists('%1$s', $data) && ($data['%1$s'] !== null || ($this->class->fieldMappings['%2$s']['nullable'] ?? false))) {
-            $value = $data['%1$s'];
-            %3$s
-            $this->class->propertyAccessors['%2$s']->setValue($document, $return === null ? null : clone $return);
-            $hydratedData['%2$s'] = $return;
-        }
-
-EOF
-                    ,
-                    $mapping['name'],
-                    $mapping['fieldName'],
-                    $this->closureToPHP($class, $mapping['fieldName']),
-                );
-            } elseif (! isset($mapping['association'])) {
+            if (! isset($mapping['association'])) {
                 $code .= sprintf(
                     <<<EOF
 

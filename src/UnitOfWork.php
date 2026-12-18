@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Doctrine\ODM\MongoDB;
 
+use BcMath\Number;
+use DateTimeImmutable;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\Common\EventManager;
@@ -26,7 +28,17 @@ use Doctrine\Persistence\Mapping\RuntimeReflectionService;
 use Doctrine\Persistence\NotifyPropertyChanged;
 use Doctrine\Persistence\PropertyChangedListener;
 use InvalidArgumentException;
+use MongoDB\BSON\Binary;
+use MongoDB\BSON\Decimal128;
 use MongoDB\BSON\Document;
+use MongoDB\BSON\Int64;
+use MongoDB\BSON\Javascript;
+use MongoDB\BSON\MaxKey;
+use MongoDB\BSON\MinKey;
+use MongoDB\BSON\ObjectId;
+use MongoDB\BSON\Regex;
+use MongoDB\BSON\Timestamp;
+use MongoDB\BSON\UTCDateTime;
 use MongoDB\Driver\Exception\RuntimeException;
 use MongoDB\Driver\Session;
 use MongoDB\Driver\WriteConcern;
@@ -116,6 +128,28 @@ final class UnitOfWork implements PropertyChangedListener
         'readConcern' => 1,
         'readPreference' => 1,
         'writeConcern' => 1,
+    ];
+
+    /**
+     * Classes whose instances cannot be modified in place. Only values of these
+     * exact classes are compared through their database representation; any
+     * other object shares its instance with the snapshot and is compared by
+     * identity.
+     */
+    private const IMMUTABLE_VALUE_CLASSES = [
+        Number::class            => true,
+        DateTimeImmutable::class => true,
+        Binary::class            => true,
+        Decimal128::class        => true,
+        Document::class          => true,
+        Int64::class             => true,
+        Javascript::class        => true,
+        MaxKey::class            => true,
+        MinKey::class            => true,
+        ObjectId::class          => true,
+        Regex::class             => true,
+        Timestamp::class         => true,
+        UTCDateTime::class       => true,
     ];
 
     /**
@@ -756,33 +790,21 @@ final class UnitOfWork implements PropertyChangedListener
                     continue;
                 }
 
-                // Skip fields whose object or array values share the same database representation
+                // An immutable original value cannot have been modified in place, so it
+                // still reflects the database: skip the field when the new value has the
+                // same database representation. Other objects (DateTime included) share
+                // their instance with the snapshot and are compared by identity above.
                 if (
-                    (is_object($orgValue) || is_array($orgValue))
-                    && (is_object($actualValue) || is_array($actualValue))
-                    && isset($class->fieldMappings[$propName])
+                    is_object($orgValue)
+                    && is_object($actualValue)
+                    && isset(self::IMMUTABLE_VALUE_CLASSES[$orgValue::class])
                 ) {
-                    $fieldType           = $class->getFieldType($propName);
-                    $orgDatabaseValue    = $fieldType->convertToDatabaseValue($orgValue);
-                    $actualDatabaseValue = $fieldType->convertToDatabaseValue($actualValue);
+                    $fieldType = $class->getFieldType($propName);
 
-                    if ($orgDatabaseValue === $actualDatabaseValue) {
+                    // Loose comparison compares the converted BSON values by content.
+                    // phpcs:ignore SlevomatCodingStandard.Operators.DisallowEqualOperators.DisallowedEqualOperator
+                    if ($fieldType->convertToDatabaseValue($orgValue) == $fieldType->convertToDatabaseValue($actualValue)) {
                         continue;
-                    }
-
-                    // Compare the BSON representation by content. The value is
-                    // wrapped so BSON values such as UTCDateTime or ObjectId,
-                    // and values nested in arrays, are compared by value.
-                    try {
-                        if (
-                            (string) Document::fromPHP(['value' => $orgDatabaseValue])
-                            === (string) Document::fromPHP(['value' => $actualDatabaseValue])
-                        ) {
-                            continue;
-                        }
-                    } catch (UnexpectedValueException) {
-                        // Keep the previous behavior for values that cannot be
-                        // serialized to BSON: the field is considered changed.
                     }
                 }
 

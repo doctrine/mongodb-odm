@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Doctrine\ODM\MongoDB\Tests\Functional;
 
 use DateTime;
+use DateTimeImmutable;
 use Doctrine\ODM\MongoDB\Mapping\Annotations as ODM;
 use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
 use Doctrine\ODM\MongoDB\Tests\CaptureDeprecationMessages;
@@ -63,10 +64,12 @@ class CustomTypeTest extends BaseTestCase
 
         $this->uow->commit();
 
-        // Replacing the value object with an equal one is not a change.
+        // Custom value objects are compared by identity. The property may hold
+        // a mutable object that was modified in place, so an equal replacement
+        // is a change.
         $root->child = new ValueObjectChild(10, 12);
         $this->uow->computeChangeSets();
-        self::assertArrayNotHasKey('child', $this->uow->getDocumentChangeSet($root));
+        self::assertArrayHasKey('child', $this->uow->getDocumentChangeSet($root));
 
         // Replacing the value object with a different one is a change.
         $root->child = new ValueObjectChild(12, 12);
@@ -88,11 +91,11 @@ class CustomTypeTest extends BaseTestCase
 
         $this->uow->commit();
 
-        // Replacing the value object with an equal one is not a change, even
-        // though the converted array holds distinct UTCDateTime instances.
+        // Custom value objects are compared by identity, even though the
+        // converted arrays hold equal UTCDateTime instances.
         $root->child = new ValueObjectWithDate(new DateTime('2020-01-01 10:00:00'));
         $this->uow->computeChangeSets();
-        self::assertArrayNotHasKey('child', $this->uow->getDocumentChangeSet($root));
+        self::assertArrayHasKey('child', $this->uow->getDocumentChangeSet($root));
 
         // Replacing the value object with a different one is a change.
         $root->child = new ValueObjectWithDate(new DateTime('2020-01-02 10:00:00'));
@@ -112,15 +115,64 @@ class CustomTypeTest extends BaseTestCase
 
         $this->uow->commit();
 
-        // Replacing the list with an equal one is not a change.
+        // Arrays are compared by identity: replacing the list with an equal
+        // one is a change.
         $country->nationalHolidays = [new DateTime('2020-01-01'), new DateTime('2020-01-02')];
         $this->uow->computeChangeSets();
-        self::assertArrayNotHasKey('nationalHolidays', $this->uow->getDocumentChangeSet($country));
+        self::assertArrayHasKey('nationalHolidays', $this->uow->getDocumentChangeSet($country));
 
         // Replacing the list with a different one is a change.
         $country->nationalHolidays = [new DateTime('2020-01-01'), new DateTime('2020-01-03')];
         $this->uow->computeChangeSets();
         self::assertArrayHasKey('nationalHolidays', $this->uow->getDocumentChangeSet($country));
+    }
+
+    public function testImmutableDateChangeSets(): void
+    {
+        $root                = new DocumentWithDateFields();
+        $root->immutableDate = new DateTimeImmutable('2020-01-01 10:00:00');
+
+        $this->uow->persist($root);
+        $this->uow->computeChangeSets();
+
+        self::assertNotEmpty($this->uow->getDocumentChangeSet($root));
+
+        $this->uow->commit();
+
+        // Replacing the immutable date with an equal one is not a change,
+        // even though the database holds a distinct UTCDateTime instance.
+        $root->immutableDate = new DateTimeImmutable('2020-01-01 10:00:00');
+        $this->uow->computeChangeSets();
+        self::assertArrayNotHasKey('immutableDate', $this->uow->getDocumentChangeSet($root));
+
+        // Replacing it with a different one is a change.
+        $root->immutableDate = new DateTimeImmutable('2020-01-02 10:00:00');
+        $this->uow->computeChangeSets();
+        self::assertArrayHasKey('immutableDate', $this->uow->getDocumentChangeSet($root));
+    }
+
+    public function testBsonDateChangeSets(): void
+    {
+        $root       = new DocumentWithRawDate();
+        $root->date = new UTCDateTime(1_234_567_890_000);
+
+        $this->uow->persist($root);
+        $this->uow->computeChangeSets();
+
+        self::assertNotEmpty($this->uow->getDocumentChangeSet($root));
+
+        $this->uow->commit();
+
+        // BSON value objects are immutable: replacing one with an equal
+        // instance is not a change.
+        $root->date = new UTCDateTime(1_234_567_890_000);
+        $this->uow->computeChangeSets();
+        self::assertArrayNotHasKey('date', $this->uow->getDocumentChangeSet($root));
+
+        // Replacing it with a different one is a change.
+        $root->date = new UTCDateTime(9_876_543_210_000);
+        $this->uow->computeChangeSets();
+        self::assertArrayHasKey('date', $this->uow->getDocumentChangeSet($root));
     }
 
     public function testConvertToDatabaseValueExpectsArray(): void
@@ -410,4 +462,24 @@ class DocumentWithCustomTypeValueObjectWithDate
 
     #[ODM\Field(type: 'custom_value_object_with_date')]
     public ValueObjectWithDate $child;
+}
+
+#[ODM\Document]
+class DocumentWithDateFields
+{
+    #[ODM\Id]
+    public ?string $id;
+
+    #[ODM\Field(type: 'date_immutable')]
+    public ?DateTimeImmutable $immutableDate = null;
+}
+
+#[ODM\Document]
+class DocumentWithRawDate
+{
+    #[ODM\Id]
+    public ?string $id;
+
+    #[ODM\Field(type: 'raw')]
+    public ?UTCDateTime $date = null;
 }
