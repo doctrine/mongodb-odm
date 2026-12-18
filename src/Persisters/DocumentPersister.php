@@ -1273,7 +1273,14 @@ final class DocumentPersister
             }
 
             if ($targetClass->hasField($objectProperty) && $targetClass->isIdentifier($objectProperty)) {
-                $fieldName = ClassMetadata::getReferenceFieldName($mapping['storeAs'], $referencePrefix);
+                // "_id" is the database name of every identifier, and a valid path
+                // to a nested document field. Aggregation stages such as $lookup can
+                // store a referenced document in the reference field, in which case
+                // "reference._id" must not be rewritten to the reference field name.
+                // The value is prepared as an identifier in both cases.
+                if ($objectProperty !== '_id') {
+                    $fieldName = ClassMetadata::getReferenceFieldName($mapping['storeAs'], $referencePrefix);
+                }
 
                 return [[$fieldName, $prepareValue ? $this->prepareQueryReference($value, $targetClass) : $value]];
             }
