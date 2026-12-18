@@ -1,5 +1,10 @@
 # UPGRADE FROM 2.17 to 2.18
 
+## PHP 8.2 is required
+
+The library now requires PHP 8.2. Recent versions of `ext-mongodb` require PHP
+8.2, so PHP 8.1 can no longer be supported.
+
 ## Removed previously internal, deprecated `UnitOfWork` methods
 
 The following methods, previously marked `@internal` have been removed from

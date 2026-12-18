@@ -21,9 +21,8 @@ jobs:
           - "server"
         php-version:
           - "8.2"
-          - "8.3"
           - "8.4"
-          - "8.5"
+          - "8.6"
         mongodb-version:
           - "8.0"
           - "7.0"
@@ -39,7 +38,7 @@ jobs:
         include:
           # Test against lowest dependencies
           - topology: "server"
-            php-version: "8.1"
+            php-version: "8.2"
             mongodb-version: "6.0"
             driver-version: "1.21.0"
             dependencies: "lowest"
@@ -47,7 +46,7 @@ jobs:
             proxy: "lazy-ghost"
           # Test with Symfony 6.4
           - topology: "server"
-            php-version: "8.1"
+            php-version: "8.2"
             mongodb-version: "6.0"
             driver-version: "stable"
             dependencies: "highest"

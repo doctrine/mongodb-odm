@@ -27,7 +27,7 @@ worth documenting is usually worth an assertion. See `tests/Skills/README.md`.
 
 ## Tech Stack
 
-- **PHP `^8.1`** (minimum declared in `composer.json`); CI runs 8.1 through 8.5.
+- **PHP `^8.2`** (minimum declared in `composer.json`); CI runs 8.2 through 8.5.
 - **`ext-mongodb` `^1.21 || ^2.0`** — the extension is required, not just the library. Some code
   paths are version-gated (e.g. `VectorType` needs ext-mongodb 2.2+); `ext-bcmath` is needed for
   Decimal128 and is a dev dependency.
@@ -166,6 +166,6 @@ BC across 2.x is the top priority; prefer additive changes. In particular:
   than leaving it behind; add new ignores only as a last resort.
 - **Don't "fix" the `tests/Documents84/` PHPStan exclusion.** Those fixtures use PHP 8.4 syntax
   that PHPStan's composer.json-derived PHP range rejects; the directory is excluded on purpose.
-- **PHP version floor is 8.1.** Don't use syntax or functions newer than 8.1 in `src/` without a
+- **PHP version floor is 8.2.** Don't use syntax or functions newer than 8.2 in `src/` without a
   polyfill (the project already pulls in `symfony/polyfill-php84`/`php86`). `tests/Documents84/`
   is the one place 8.4-only syntax is allowed.

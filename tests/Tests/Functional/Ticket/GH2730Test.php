@@ -7,14 +7,14 @@ namespace Doctrine\ODM\MongoDB\Tests\Functional\Ticket;
 use Doctrine\ODM\MongoDB\Mapping\Annotations as ODM;
 use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
 
-use function spl_object_hash;
+use function spl_object_id;
 
 class GH2730Test extends BaseTestCase
 {
     public function testUniqueObjectIdentifier(): void
     {
         $document = new GH2730();
-        $oid      = spl_object_hash($document);
+        $oid      = spl_object_id($document);
         $this->dm->persist($document);
         $this->dm->flush();
         $id = $document->id;
@@ -31,7 +31,7 @@ class GH2730Test extends BaseTestCase
         $this->dm->persist($document);
 
         // If this assertion fails in a future version of PHP, this test case can be skipped.
-        self::assertSame($oid, spl_object_hash($document), 'PHP created a new object with the same object hash');
+        self::assertSame($oid, spl_object_id($document), 'PHP created a new object with the same object id');
         self::assertNotEquals($document->id, $id, 'New ID generated');
         self::assertCount(1, $this->dm->getUnitOfWork()->getScheduledDocumentInsertions());
         self::assertCount(0, $this->dm->getUnitOfWork()->getScheduledDocumentUpserts());
