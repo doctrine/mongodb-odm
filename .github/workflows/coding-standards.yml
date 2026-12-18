@@ -5,10 +5,9 @@ on:
   pull_request:
     branches:
       - "*.x"
-      - "feature/*"
   push:
 
 jobs:
   coding-standards:
     name: "Coding Standards"
-    uses: "doctrine/.github/.github/workflows/coding-standards.yml@15.1.0"
+    uses: "doctrine/.github/.github/workflows/coding-standards.yml@16.2.0"

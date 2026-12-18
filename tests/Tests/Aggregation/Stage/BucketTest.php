@@ -10,12 +10,12 @@ use Doctrine\ODM\MongoDB\Aggregation\Stage\Bucket;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
 use Doctrine\ODM\MongoDB\Tests\Aggregation\AggregationOperatorsProviderTrait;
 use Doctrine\ODM\MongoDB\Tests\Aggregation\AggregationTestTrait;
-use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
+use Doctrine\ODM\MongoDB\Tests\UnitTestCase;
 use Documents\CmsComment;
 use Documents\User;
 use PHPUnit\Framework\Attributes\DataProvider;
 
-class BucketTest extends BaseTestCase
+class BucketTest extends UnitTestCase
 {
     use AggregationOperatorsProviderTrait;
     use AggregationTestTrait;
@@ -81,6 +81,21 @@ class BucketTest extends BaseTestCase
         self::assertSame([
             '$bucket' => [
                 'groupBy' => '$someField',
+                'boundaries' => [1, 2, 3],
+            ],
+        ], $bucketStage->getExpression());
+    }
+
+    public function testGroupByExpandsExprValue(): void
+    {
+        $bucketStage = new Bucket($this->getTestAggregationBuilder(), $this->dm, new ClassMetadata(User::class));
+        $bucketStage
+            ->groupBy((new Expr($this->dm, new ClassMetadata(User::class)))->literal(5))
+            ->boundaries(1, 2, 3);
+
+        self::assertSame([
+            '$bucket' => [
+                'groupBy' => ['$literal' => 5],
                 'boundaries' => [1, 2, 3],
             ],
         ], $bucketStage->getExpression());

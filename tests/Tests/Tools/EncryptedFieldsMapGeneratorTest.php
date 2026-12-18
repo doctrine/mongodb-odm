@@ -11,7 +11,7 @@ use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadataFactoryInterface;
 use Doctrine\ODM\MongoDB\Mapping\MappingException;
 use Doctrine\ODM\MongoDB\MongoDBException;
-use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
+use Doctrine\ODM\MongoDB\Tests\UnitTestCase;
 use Doctrine\ODM\MongoDB\Utility\EncryptedFieldsMapGenerator;
 use Doctrine\Persistence\Mapping\AbstractClassMetadataFactory;
 use Doctrine\Persistence\Mapping\Driver\MappingDriver;
@@ -33,7 +33,7 @@ use function array_map;
 
 use const PHP_INT_MAX;
 
-class EncryptedFieldsMapGeneratorTest extends BaseTestCase
+class EncryptedFieldsMapGeneratorTest extends UnitTestCase
 {
     public function testGetEncryptionFieldsMapForClass(): void
     {
@@ -285,12 +285,12 @@ class EncryptedFieldsMapGeneratorTest extends BaseTestCase
     {
         return new class ($classMetadataFactory, $className) extends AbstractClassMetadataFactory implements ClassMetadataFactoryInterface
         {
-            /** @param list<class-string> $classNames */
+            /** @param array<string> $classNames */
             public function __construct(private ClassMetadataFactoryInterface $classMetadataFactory, private array $classNames)
             {
             }
 
-            /** @return array<ClassMetadata<object>> */
+            /** @return list<\Doctrine\Persistence\Mapping\ClassMetadata<object>> */
             public function getAllMetadata(): array
             {
                 return array_map(
@@ -313,27 +313,27 @@ class EncryptedFieldsMapGeneratorTest extends BaseTestCase
                 return $this->classMetadataFactory->getDriver();
             }
 
-            /** @param ClassMetadata<object> $class */
+            /** @param \Doctrine\Persistence\Mapping\ClassMetadata<object> $class */
             protected function wakeupReflection(\Doctrine\Persistence\Mapping\ClassMetadata $class, ReflectionService $reflService): void
             {
                 $this->classMetadataFactory->wakeupReflection($class, $reflService);
             }
 
-            /** @param ClassMetadata<object> $class */
+            /** @param \Doctrine\Persistence\Mapping\ClassMetadata<object> $class */
             protected function initializeReflection(\Doctrine\Persistence\Mapping\ClassMetadata $class, ReflectionService $reflService): void
             {
                 $this->classMetadataFactory->initializeReflection($class, $reflService);
             }
 
-            /** @param ClassMetadata<object> $class */
+            /** @param \Doctrine\Persistence\Mapping\ClassMetadata<object> $class */
             protected function isEntity(\Doctrine\Persistence\Mapping\ClassMetadata $class): bool
             {
                 return $this->classMetadataFactory->isEntity($class);
             }
 
             /**
-             * @param ClassMetadata<object>      $class
-             * @param ClassMetadata<object>|null $parent
+             * @param \Doctrine\Persistence\Mapping\ClassMetadata<object>      $class
+             * @param \Doctrine\Persistence\Mapping\ClassMetadata<object>|null $parent
              */
             protected function doLoadMetadata(\Doctrine\Persistence\Mapping\ClassMetadata $class, ?\Doctrine\Persistence\Mapping\ClassMetadata $parent, bool $rootEntityFound, array $nonSuperclassParents): void
             {

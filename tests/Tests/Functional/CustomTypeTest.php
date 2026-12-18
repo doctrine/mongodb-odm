@@ -10,9 +10,11 @@ use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
 use Doctrine\ODM\MongoDB\Tests\CaptureDeprecationMessages;
 use Doctrine\ODM\MongoDB\Types\ClosureToPHP;
 use Doctrine\ODM\MongoDB\Types\Type;
+use Doctrine\ODM\MongoDB\Types\TypeGuesser;
+use Doctrine\ODM\MongoDB\Types\TypeRegistry;
 use Exception;
-use PHPUnit\Framework\Attributes\After;
-use ReflectionProperty;
+use InvalidArgumentException;
+use MongoDB\BSON\UTCDateTime;
 
 use function array_map;
 use function array_values;
@@ -27,16 +29,10 @@ class CustomTypeTest extends BaseTestCase
     {
         parent::setUp();
 
-        Type::addType('date_collection', DateCollectionType::class);
-        Type::addType(Language::class, LanguageType::class);
-        Type::addType('custom_type_without_closure_to_php', CustomTypeWithoutClosureToPHP::class);
-    }
-
-    #[After]
-    public function restoreTypeMap(): void
-    {
-        $r = new ReflectionProperty(Type::class, 'typesMap');
-        $r->setValue(null, $r->getDefaultValue());
+        $this->typeRegistry->register('date_collection', new DateCollectionType());
+        $this->typeRegistry->register(Language::class, LanguageType::class);
+        $this->typeRegistry->register('custom_value_object_child', CustomValueObjectChild::class);
+        $this->typeRegistry->register('custom_value_object_with_date', CustomValueObjectWithDate::class);
     }
 
     public function testCustomTypeValueConversions(): void
@@ -52,6 +48,79 @@ class CustomTypeTest extends BaseTestCase
         $country = $this->dm->find(Country::class, $country->id);
 
         self::assertContainsOnlyInstancesOf(DateTime::class, $country->nationalHolidays);
+    }
+
+    public function testValueObjectChangeSets(): void
+    {
+        $root        = new DocumentWithCustomTypeValueObject();
+        $root->child = new ValueObjectChild(10, 12);
+
+        $this->uow->persist($root);
+
+        $this->uow->computeChangeSets();
+
+        self::assertNotEmpty($this->uow->getDocumentChangeSet($root));
+
+        $this->uow->commit();
+
+        // Replacing the value object with an equal one is not a change.
+        $root->child = new ValueObjectChild(10, 12);
+        $this->uow->computeChangeSets();
+        self::assertArrayNotHasKey('child', $this->uow->getDocumentChangeSet($root));
+
+        // Replacing the value object with a different one is a change.
+        $root->child = new ValueObjectChild(12, 12);
+        $this->uow->computeChangeSets();
+        $changeSet = $this->uow->getDocumentChangeSet($root);
+        self::assertArrayHasKey('child', $changeSet);
+        self::assertSame(12, $changeSet['child'][1]->prop1);
+    }
+
+    public function testValueObjectWithNestedBsonChangeSets(): void
+    {
+        $root        = new DocumentWithCustomTypeValueObjectWithDate();
+        $root->child = new ValueObjectWithDate(new DateTime('2020-01-01 10:00:00'));
+
+        $this->uow->persist($root);
+        $this->uow->computeChangeSets();
+
+        self::assertNotEmpty($this->uow->getDocumentChangeSet($root));
+
+        $this->uow->commit();
+
+        // Replacing the value object with an equal one is not a change, even
+        // though the converted array holds distinct UTCDateTime instances.
+        $root->child = new ValueObjectWithDate(new DateTime('2020-01-01 10:00:00'));
+        $this->uow->computeChangeSets();
+        self::assertArrayNotHasKey('child', $this->uow->getDocumentChangeSet($root));
+
+        // Replacing the value object with a different one is a change.
+        $root->child = new ValueObjectWithDate(new DateTime('2020-01-02 10:00:00'));
+        $this->uow->computeChangeSets();
+        self::assertArrayHasKey('child', $this->uow->getDocumentChangeSet($root));
+    }
+
+    public function testDateListChangeSets(): void
+    {
+        $country                   = new Country();
+        $country->nationalHolidays = [new DateTime('2020-01-01'), new DateTime('2020-01-02')];
+
+        $this->uow->persist($country);
+        $this->uow->computeChangeSets();
+
+        self::assertNotEmpty($this->uow->getDocumentChangeSet($country));
+
+        $this->uow->commit();
+
+        // Replacing the list with an equal one is not a change.
+        $country->nationalHolidays = [new DateTime('2020-01-01'), new DateTime('2020-01-02')];
+        $this->uow->computeChangeSets();
+        self::assertArrayNotHasKey('nationalHolidays', $this->uow->getDocumentChangeSet($country));
+
+        // Replacing the list with a different one is a change.
+        $country->nationalHolidays = [new DateTime('2020-01-01'), new DateTime('2020-01-03')];
+        $this->uow->computeChangeSets();
+        self::assertArrayHasKey('nationalHolidays', $this->uow->getDocumentChangeSet($country));
     }
 
     public function testConvertToDatabaseValueExpectsArray(): void
@@ -84,24 +153,40 @@ class CustomTypeTest extends BaseTestCase
         self::assertSame('fr', $country->lang->code);
     }
 
-    public function testTypeFromPHPVariable(): void
+    public function testConvertToDatabaseValue(): void
     {
-        $lang = new Language('French', 'fr');
-        $type = Type::getTypeFromPHPVariable($lang);
+        $lang    = new Language('French', 'fr');
+        $guesser = new TypeGuesser($this->typeRegistry);
+        $type    = $guesser->guessTypeFromValue($lang);
         self::assertInstanceOf(LanguageType::class, $type);
 
-        $databaseValue = Type::convertPHPToDatabaseValue($lang);
+        $databaseValue = $guesser->convertToDatabaseValue($lang);
         self::assertSame(['name' => 'French', 'code' => 'fr'], $databaseValue);
     }
 
     public function testNotOverridingClosureToPHPIsDeprecated(): void
     {
-        $type = Type::getType('custom_type_without_closure_to_php');
+        $type = new CustomTypeWithoutClosureToPHP();
 
         $code = $this->captureDeprecationMessages(static fn () => $type->closureToPHP(), $deprecations);
 
         self::assertSame('$return = $value;', $code);
         self::assertSame(['Since doctrine/mongodb-odm 2.16: The method Type::closureToPHP() will change its default implementation in 3.0 to use convertToPHPValue(). Override this method if you need custom behavior before upgrading to 3.0 or use the trait ClosureToPHP to get the upcoming behavior now.'], $deprecations);
+    }
+
+    public function testNoArgConstructorAllowedInCustomTypeRegisteredByClassName(): void
+    {
+        $this->typeRegistry->register('custom_with_constructor', CustomTypeWithConstructor::class);
+
+        self::assertInstanceOf(CustomTypeWithConstructor::class, $this->typeRegistry->get('custom_with_constructor'));
+    }
+
+    public function testRequiredConstructorParametersNotAllowedInCustomTypeRegisteredByClassName(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Type class "Doctrine\ODM\MongoDB\Tests\Functional\CustomTypeWithRequiredConstructor" must not have a constructor with required parameters to be registered by class name. Register an instance of the class instead.');
+
+        $this->typeRegistry->register('custom_with_required_constructor', CustomTypeWithRequiredConstructor::class);
     }
 }
 
@@ -122,7 +207,8 @@ class DateCollectionType extends Type
             throw new CustomTypeException('Array expected.');
         }
 
-        $converter = Type::getType('date');
+        $registry  = new TypeRegistry();
+        $converter = $registry->get('date');
 
         $value = array_map(static fn ($date) => $converter->convertToDatabaseValue($date), array_values($value));
 
@@ -139,7 +225,8 @@ class DateCollectionType extends Type
             throw new CustomTypeException('Array expected.');
         }
 
-        $converter = Type::getType('date');
+        $registry  = new TypeRegistry();
+        $converter = $registry->get('date');
 
         $value = array_map(static fn ($date) => $converter->convertToPHPValue($date), array_values($value));
 
@@ -215,4 +302,112 @@ class LanguageType extends Type
 
 class CustomTypeWithoutClosureToPHP extends Type
 {
+}
+
+class CustomTypeWithConstructor extends Type
+{
+    public function __construct()
+    {
+    }
+}
+
+class CustomTypeWithRequiredConstructor extends Type
+{
+    public function __construct(private string $required)
+    {
+    }
+}
+
+class CustomValueObjectChild extends Type
+{
+    use ClosureToPHP;
+
+    /** @return array{prop1:int,prop2:int}|null */
+    public function convertToDatabaseValue($value): ?array
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        assert($value instanceof ValueObjectChild);
+
+        return ['prop1' => $value->prop1, 'prop2' => $value->prop2];
+    }
+
+    /** @param array{prop1:int,prop2:int}|null $value */
+    public function convertToPHPValue($value): ?ValueObjectChild
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        assert(is_array($value) && isset($value['prop1'], $value['prop2']));
+
+        return new ValueObjectChild($value['prop1'], $value['prop2']);
+    }
+}
+
+class ValueObjectChild
+{
+    public function __construct(
+        public readonly int $prop1,
+        public readonly int $prop2,
+    ) {
+    }
+}
+
+#[ODM\Document]
+class DocumentWithCustomTypeValueObject
+{
+    #[ODM\Id]
+    public ?string $id;
+
+    #[ODM\Field(type: 'custom_value_object_child')]
+    public ValueObjectChild $child;
+}
+
+class CustomValueObjectWithDate extends Type
+{
+    use ClosureToPHP;
+
+    /** @return array{at:UTCDateTime}|null */
+    public function convertToDatabaseValue($value): ?array
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        assert($value instanceof ValueObjectWithDate);
+
+        return ['at' => new UTCDateTime($value->at)];
+    }
+
+    /** @param array{at:UTCDateTime}|null $value */
+    public function convertToPHPValue($value): ?ValueObjectWithDate
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        assert(is_array($value) && isset($value['at']));
+
+        return new ValueObjectWithDate($value['at']->toDateTime());
+    }
+}
+
+class ValueObjectWithDate
+{
+    public function __construct(public readonly DateTime $at)
+    {
+    }
+}
+
+#[ODM\Document]
+class DocumentWithCustomTypeValueObjectWithDate
+{
+    #[ODM\Id]
+    public ?string $id;
+
+    #[ODM\Field(type: 'custom_value_object_with_date')]
+    public ValueObjectWithDate $child;
 }

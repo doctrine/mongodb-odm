@@ -59,9 +59,9 @@ class GH3088Test extends BaseTestCase
         $other     = new GH3088();
         $other->id = $id;
         $this->dm->persist($other);
-        self::assertTrue($this->dm->getUnitOfWork()->isInIdentityMap($other));
+        self::assertTrue($this->dm->contains($other));
 
-        self::assertFalse($this->dm->getUnitOfWork()->isInIdentityMap($document), 'A new document must not be reported as managed');
+        self::assertFalse($this->dm->contains($document), 'A new document must not be reported as managed');
     }
 
     private function countDocuments(): int

@@ -21,6 +21,8 @@ use Doctrine\ODM\MongoDB\Repository\DefaultRepositoryFactory;
 use Doctrine\ODM\MongoDB\Repository\DocumentRepository;
 use Doctrine\ODM\MongoDB\Repository\GridFSRepository;
 use Doctrine\ODM\MongoDB\Repository\RepositoryFactory;
+use Doctrine\ODM\MongoDB\Types\TypeProvider;
+use Doctrine\ODM\MongoDB\Types\TypeRegistry;
 use Doctrine\Persistence\Mapping\Driver\MappingDriver;
 use Doctrine\Persistence\ObjectRepository;
 use InvalidArgumentException;
@@ -153,6 +155,22 @@ class Configuration
     private bool $nativeLazyObject = false;
 
     private static string $version;
+
+    private ?TypeProvider $typeProvider = null;
+
+    public function setTypeProvider(TypeProvider $typeProvider): void
+    {
+        if ($this->typeProvider !== null) {
+            throw new LogicException('TypeProvider is already set and cannot be changed.');
+        }
+
+        $this->typeProvider = $typeProvider;
+    }
+
+    public function getTypeProvider(): TypeProvider
+    {
+        return $this->typeProvider ?? TypeRegistry::getDeprecatedSharedInstance();
+    }
 
     /**
      * Provides the driver options to be used when creating the MongoDB client.
@@ -901,6 +919,26 @@ class Configuration
     public function assertSearchIndexExistsForEmptyResult(): bool
     {
         return $this->attributes['assertSearchIndexExistsForEmptyResult'] ?? true;
+    }
+
+    /**
+     * When a document is persisted with an identifier that is already mapped to a
+     * different document instance, the identity map keeps the first instance. This
+     * is a safeguard against an inconsistency, as identifiers should uniquely map
+     * to document object instances.
+     *
+     * When enabled, such a collision throws a DocumentIdentityCollisionException.
+     * When disabled (the default), a deprecation is triggered instead and the
+     * exception will be thrown unconditionally in 3.0.
+     */
+    public function setRejectIdCollisionInIdentityMap(bool $enabled): void
+    {
+        $this->attributes['rejectIdCollisionInIdentityMap'] = $enabled;
+    }
+
+    public function isRejectIdCollisionInIdentityMapEnabled(): bool
+    {
+        return $this->attributes['rejectIdCollisionInIdentityMap'] ?? false;
     }
 }
 

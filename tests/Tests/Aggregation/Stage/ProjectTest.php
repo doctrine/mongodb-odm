@@ -7,10 +7,10 @@ namespace Doctrine\ODM\MongoDB\Tests\Aggregation\Stage;
 use Doctrine\ODM\MongoDB\Aggregation\Stage\Project;
 use Doctrine\ODM\MongoDB\Tests\Aggregation\AggregationOperatorsProviderTrait;
 use Doctrine\ODM\MongoDB\Tests\Aggregation\AggregationTestTrait;
-use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
+use Doctrine\ODM\MongoDB\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
 
-class ProjectTest extends BaseTestCase
+class ProjectTest extends UnitTestCase
 {
     use AggregationOperatorsProviderTrait;
     use AggregationTestTrait;
@@ -40,8 +40,12 @@ class ProjectTest extends BaseTestCase
         self::assertSame([['$project' => ['_id' => false, '$field' => true, '$otherField' => true, 'product' => ['$multiply' => ['$field', 5]]]]], $builder->getPipeline());
     }
 
+    /**
+     * @param array<string, mixed> $expected
+     * @param array<string>        $args
+     */
     #[DataProvider('provideAccumulatorExpressionOperators')]
-    public function testAccumulatorsWithMultipleArguments(array $expected, string $operator, $args): void
+    public function testAccumulatorsWithMultipleArguments(array $expected, string $operator, array $args): void
     {
         $projectStage = new Project($this->getTestAggregationBuilder());
         $projectStage

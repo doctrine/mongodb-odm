@@ -4,7 +4,6 @@ on:
   pull_request:
     branches:
       - "*.x"
-      - "feature/*"
   push:
 
 jobs:
@@ -15,7 +14,7 @@ jobs:
     strategy:
       matrix:
         php-version:
-          - "8.1"
+          - "8.2"
           - "8.4"
 
     services:

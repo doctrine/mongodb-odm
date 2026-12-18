@@ -24,6 +24,11 @@ document mapping metadata:
     stored in the metadata cache. Therefore all drivers perform equally well at
     runtime.
 
+    ``ClassMetadata`` instances must always be loaded through
+    ``ClassMetadataFactory``, which restores runtime dependencies (such as the
+    ``TypeRegistry``) after deserialization. Deserializing a ``ClassMetadata``
+    instance directly is not supported.
+
 Introduction to Attributes
 --------------------------
 
@@ -198,6 +203,13 @@ This list explains some of the less obvious mapping types:
 .. note::
 
     The vector types require the MongoDB PHP extension version 2.2.0 or higher.
+
+.. note::
+
+    Date, time and object values are compared by their database
+    representation. Replacing a value with another instance that maps to the
+    same database value does not trigger an update. In-place modifications are
+    not detected, so these objects behave as if they were immutable.
 
 .. _reference-php-mapping-types:
 

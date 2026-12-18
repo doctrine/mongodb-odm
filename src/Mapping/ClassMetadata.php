@@ -19,7 +19,10 @@ use Doctrine\ODM\MongoDB\Mapping\PropertyAccessors\PropertyAccessor;
 use Doctrine\ODM\MongoDB\Mapping\PropertyAccessors\PropertyAccessorFactory;
 use Doctrine\ODM\MongoDB\Proxy\InternalProxy;
 use Doctrine\ODM\MongoDB\Types\Incrementable;
+use Doctrine\ODM\MongoDB\Types\InvalidTypeException;
 use Doctrine\ODM\MongoDB\Types\Type;
+use Doctrine\ODM\MongoDB\Types\TypeProvider;
+use Doctrine\ODM\MongoDB\Types\TypeRegistry;
 use Doctrine\ODM\MongoDB\Types\Versionable;
 use Doctrine\ODM\MongoDB\Utility\CollectionHelper;
 use Doctrine\Persistence\Mapping\ClassMetadata as BaseClassMetadata;
@@ -46,7 +49,6 @@ use function array_key_exists;
 use function array_keys;
 use function array_map;
 use function array_pop;
-use function assert;
 use function class_exists;
 use function constant;
 use function count;
@@ -873,6 +875,8 @@ use const PHP_VERSION_ID;
     /** @var class-string|null */
     private ?string $rootClass;
 
+    private TypeProvider $typeProvider;
+
     /**
      * Initializes a new ClassMetadata instance that will hold the object-document mapping
      * metadata of the class with the given name.
@@ -930,6 +934,24 @@ use const PHP_VERSION_ID;
         }
 
         return ($pathPrefix ? $pathPrefix . '.' : '') . self::getReferencePrefix($storeAs) . 'id';
+    }
+
+    /**
+     * Inject the TypeProvider instance, used for field transformation and type detection.
+     */
+    public function setTypeProvider(TypeProvider $types): void
+    {
+        $this->typeProvider = $types;
+    }
+
+    private function getTypeProvider(): TypeProvider
+    {
+        if (! isset($this->typeProvider)) {
+            trigger_deprecation('doctrine/mongodb-odm', '2.18', 'Using ClassMetadata without a TypeProvider is deprecated. Inject the TypeProvider instance from the DocumentManager via $classMetadata->setTypeProvider($configuration->getTypeProvider()).');
+            $this->typeProvider = TypeRegistry::getDeprecatedSharedInstance();
+        }
+
+        return $this->typeProvider;
     }
 
     public function getReflectionClass(): ReflectionClass
@@ -1606,7 +1628,7 @@ use const PHP_VERSION_ID;
         }
     }
 
-    public function getBucketName(): ?string
+    public function getBucketName(): string
     {
         return $this->bucketName;
     }
@@ -1717,7 +1739,7 @@ use const PHP_VERSION_ID;
             default:
                 $defaultStrategy   = self::STORAGE_STRATEGY_SET;
                 $allowedStrategies = [self::STORAGE_STRATEGY_SET];
-                $type              = Type::getType($mapping['type']);
+                $type              = $this->getTypeProvider()->get($mapping['type']);
                 if ($type instanceof Incrementable) {
                     $allowedStrategies[] = self::STORAGE_STRATEGY_INCREMENT;
                 }
@@ -1817,8 +1839,6 @@ use const PHP_VERSION_ID;
      * @internal
      *
      * @phpstan-param AssociationFieldMapping $mapping
-     *
-     * @throws MappingException
      */
     public function addInheritedAssociationMapping(array $mapping): void
     {
@@ -1926,9 +1946,7 @@ use const PHP_VERSION_ID;
      */
     public function getPHPIdentifierValue($id)
     {
-        $idType = $this->fieldMappings[$this->identifier]['type'];
-
-        return Type::getType($idType)->convertToPHPValue($id);
+        return $this->getFieldType($this->identifier)->convertToPHPValue($id);
     }
 
     /**
@@ -1940,9 +1958,7 @@ use const PHP_VERSION_ID;
      */
     public function getDatabaseIdentifierValue($id)
     {
-        $idType = $this->fieldMappings[$this->identifier]['type'];
-
-        return Type::getType($idType)->convertToDatabaseValue($id);
+        return $this->getFieldType($this->identifier)->convertToDatabaseValue($id);
     }
 
     /**
@@ -2042,6 +2058,19 @@ use const PHP_VERSION_ID;
         }
 
         return $this->fieldMappings[$fieldName];
+    }
+
+    public function getFieldType(string $fieldName): Type
+    {
+        if (! isset($this->fieldMappings[$fieldName]['type'])) {
+            return $this->getTypeProvider()->get(Type::RAW);
+        }
+
+        try {
+            return $this->getTypeProvider()->get($this->fieldMappings[$fieldName]['type']);
+        } catch (InvalidTypeException) {
+            throw MappingException::invalidTypeForField($this->name, $fieldName, $this->fieldMappings[$fieldName]['type']);
+        }
     }
 
     /**
@@ -2213,7 +2242,7 @@ use const PHP_VERSION_ID;
      */
     public function setVersionMapping(array &$mapping): void
     {
-        if (! Type::getType($mapping['type']) instanceof Versionable) {
+        if (! $this->getTypeProvider()->get($mapping['type']) instanceof Versionable) {
             throw LockException::invalidVersionFieldType($mapping['type']);
         }
 
@@ -2476,7 +2505,7 @@ use const PHP_VERSION_ID;
 
         if (isset($mapping['encrypt']['queryType'])) {
             // The encrypted range query options min and max must be converted to the database type
-            $type = Type::getType($mapping['type']);
+            $type = $this->getTypeProvider()->get($mapping['type']);
             foreach (['min', 'max'] as $option) {
                 if (isset($mapping['encrypt'][$option])) {
                     $mapping['encrypt'][$option] = $type->convertToDatabaseValue($mapping['encrypt'][$option]);
@@ -2554,6 +2583,9 @@ use const PHP_VERSION_ID;
             }
         }
 
+        $mapping['isOwningSide']  = true;
+        $mapping['isInverseSide'] = false;
+
         if (isset($mapping['version'])) {
             $mapping['notSaved'] = true;
             $this->setVersionMapping($mapping);
@@ -2564,8 +2596,6 @@ use const PHP_VERSION_ID;
             $this->setLockMapping($mapping);
         }
 
-        $mapping['isOwningSide']  = true;
-        $mapping['isInverseSide'] = false;
         if (isset($mapping['reference'])) {
             if (isset($mapping['inversedBy']) && $mapping['inversedBy']) {
                 $mapping['isOwningSide']  = true;
@@ -2659,6 +2689,7 @@ use const PHP_VERSION_ID;
      */
     public function __serialize(): array
     {
+        // @phpstan-ignore notIdentical.alwaysTrue (soft-final class, subclasses exist at runtime)
         if (static::class !== self::class && (new ReflectionMethod($this, '__sleep'))->getDeclaringClass() !== self::class) {
             trigger_deprecation(
                 'doctrine/mongodb-odm',
@@ -2890,7 +2921,7 @@ use const PHP_VERSION_ID;
             return $mapping;
         }
 
-        if (! $type->isBuiltin() && Type::hasType($type->getName())) {
+        if (! $type->isBuiltin() && $this->getTypeProvider()->has($type->getName())) {
             $mapping['type'] = $type->getName();
 
             return $mapping;
@@ -2904,8 +2935,7 @@ use const PHP_VERSION_ID;
             }
 
             // Use the backing type of the enum for the mapping type
-            $type = $reflection->getBackingType();
-            assert($type instanceof ReflectionNamedType);
+            $type                = $reflection->getBackingType();
             $mapping['enumType'] = $reflection->getName();
         }
 
