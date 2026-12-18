@@ -7,6 +7,7 @@ namespace Doctrine\ODM\MongoDB\Tests\Functional\Ticket;
 use Doctrine\ODM\MongoDB\Mapping\Annotations as ODM;
 use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
 use Documents\ReferenceUser;
+use MongoDB\BSON\ObjectId;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 class GH3029Test extends BaseTestCase
@@ -55,6 +56,26 @@ class GH3029Test extends BaseTestCase
         self::assertCount(1, $result);
         self::assertArrayHasKey('_id', $result[0]['team']);
         self::assertSame('Team 1', $result[0]['team']['name']);
+    }
+
+    /** @param array<string, mixed> $expected */
+    #[DataProvider('provideNestedIdentifierQueryData')]
+    public function testNestedIdentifierValueIsPreparedAsIdentifier(mixed $value, array $expected): void
+    {
+        $persister = $this->uow->getDocumentPersister(GH3029Player::class);
+
+        self::assertEquals($expected, $persister->prepareQueryOrNewObj(['team._id' => $value]));
+    }
+
+    /** @return iterable<string, array{mixed, array<string, mixed>}> */
+    public static function provideNestedIdentifierQueryData(): iterable
+    {
+        $id = '507f1f77bcf86cd799439011';
+
+        yield 'string' => [$id, ['team._id' => new ObjectId($id)]];
+        yield 'in operator' => [['$in' => [$id]], ['team._id' => ['$in' => [new ObjectId($id)]]]];
+        yield 'not operator' => [['$not' => ['$in' => [$id]]], ['team._id' => ['$not' => ['$in' => [new ObjectId($id)]]]]];
+        yield 'operators without identifier argument' => [['$size' => 2], ['team._id' => ['$size' => 2]]];
     }
 
     /** @param class-string<GH3029Player|ReferenceUser> $documentName */
