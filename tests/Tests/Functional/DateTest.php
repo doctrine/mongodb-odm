@@ -86,8 +86,9 @@ class DateTest extends BaseTestCase
 
     public function testLoadingDocumentDoesNotCauseUpdate(): void
     {
-        // The hydrator assigns the hydrated value to the document and to the
-        // snapshot. Loading a document must not mark the date as changed.
+        // The hydrator assigns a clone of the date to the document and keeps
+        // the original value as the snapshot. Loading a document must not
+        // mark the date as changed.
         $user = new User();
         $user->setCreatedAt(new DateTime('1985-09-01 00:00:00'));
         $this->dm->persist($user);
@@ -98,7 +99,7 @@ class DateTest extends BaseTestCase
         $this->dm->getUnitOfWork()->computeChangeSets();
 
         self::assertEmpty($this->dm->getUnitOfWork()->getDocumentChangeSet($user));
-        self::assertSame(
+        self::assertNotSame(
             $user->getCreatedAt(),
             $this->dm->getDocumentRegistry()->getOriginalDocumentData($user)['createdAt'],
         );
@@ -121,10 +122,10 @@ class DateTest extends BaseTestCase
         self::assertNotEmpty($this->dm->getUnitOfWork()->getDocumentChangeSet($document));
     }
 
-    public function testReplacingMutableDateWithEqualInstanceCausesUpdate(): void
+    public function testReplacingMutableDateWithEqualInstanceDoesNotCauseUpdate(): void
     {
-        // Mutable date values are compared by identity, like every other
-        // mutable object.
+        // Date fields are compared through their database representation, as
+        // in 2.17: replacing the date with an equal instance is not a change.
         $user = new User();
         $user->setCreatedAt(new DateTime('1985-09-01 00:00:00'));
         $this->dm->persist($user);
@@ -136,7 +137,7 @@ class DateTest extends BaseTestCase
 
         $this->dm->getUnitOfWork()->computeChangeSets();
 
-        self::assertNotEmpty($this->dm->getUnitOfWork()->getDocumentChangeSet($user));
+        self::assertEmpty($this->dm->getUnitOfWork()->getDocumentChangeSet($user));
     }
 
     public function testMutatedDateReplacedByCloneIsPersistedAfterPersist(): void
@@ -231,11 +232,12 @@ class DateTest extends BaseTestCase
         self::assertNull($user->getDisabledAt());
     }
 
-    public function testInPlaceDateModificationIsNotDetected(): void
+    public function testDateInstanceValueChangeDoesCauseUpdateIfValueIsTheSame(): void
     {
-        // The document and the snapshot hold the same instance. A modification
-        // made in place is visible on both sides and is not detected, like for
-        // every mutable object value. This is a documented limitation.
+        // The hydrator assigns a clone of the date to the document and the
+        // snapshot keeps its own copy. A modification made in place is
+        // therefore visible through the property only, and the old value of
+        // the change set is pristine.
         $user = new User();
         $user->setCreatedAt(new DateTime('1985-09-01'));
         $this->dm->persist($user);
@@ -249,7 +251,8 @@ class DateTest extends BaseTestCase
 
         $this->dm->getUnitOfWork()->computeChangeSets();
         $changeset = $this->dm->getUnitOfWork()->getDocumentChangeSet($user);
-        self::assertEmpty($changeset);
+        self::assertNotEmpty($changeset);
+        self::assertNotEquals($changeset['createdAt'][0], $changeset['createdAt'][1]);
     }
 
     public function testOldDate(): void

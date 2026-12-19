@@ -195,7 +195,9 @@ EOF
             } else {
                 \$return = null;
             }
-            \$this->class->propertyAccessors['%2\$s']->setValue(\$document, \$return);
+            // The document holds its own instance of mutable date values, so an
+            // in-place modification does not affect the original data snapshot.
+            \$this->class->propertyAccessors['%2\$s']->setValue(\$document, \$return instanceof \DateTimeInterface && ! \$return instanceof \DateTimeImmutable ? clone \$return : \$return);
             \$hydratedData['%2\$s'] = \$return;
         }
 
