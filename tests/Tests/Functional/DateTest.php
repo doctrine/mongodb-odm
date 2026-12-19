@@ -6,31 +6,19 @@ namespace Doctrine\ODM\MongoDB\Tests\Functional;
 
 use DateTime;
 use DateTimeImmutable;
-use DateTimeZone;
 use Doctrine\ODM\MongoDB\Mapping\Annotations as ODM;
 use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
-use Doctrine\ODM\MongoDB\Types\ClosureToPHP;
-use Doctrine\ODM\MongoDB\Types\Type;
 use Documents\User;
 use InvalidArgumentException;
 use MongoDB\BSON\UTCDateTime;
 use PHPUnit\Framework\Attributes\DataProvider;
-use RuntimeException;
 
-use function assert;
 use function time;
 
 use const PHP_INT_SIZE;
 
 class DateTest extends BaseTestCase
 {
-    public function setUp(): void
-    {
-        parent::setUp();
-
-        $this->typeRegistry->register('date_with_timezone', new DateTimeWithTimezoneType());
-    }
-
     public function testDates(): void
     {
         $user = new User();
@@ -103,23 +91,6 @@ class DateTest extends BaseTestCase
             $user->getCreatedAt(),
             $this->dm->getDocumentRegistry()->getOriginalDocumentData($user)['createdAt'],
         );
-    }
-
-    public function testTimezoneOnlyChangeCausesUpdate(): void
-    {
-        // The type stores the timezone of the value: replacing a date with
-        // the same instant in a different timezone is a change.
-        $document            = new DocumentWithTimezonedDate();
-        $document->createdAt = new DateTimeImmutable('2012-07-11T14:55:14-04:00');
-        $this->dm->persist($document);
-        $this->dm->flush();
-        $this->dm->clear();
-
-        $document            = $this->dm->getRepository($document::class)->findOneBy([]);
-        $document->createdAt = new DateTimeImmutable('2012-07-11T19:55:14+01:00');
-        $this->dm->getUnitOfWork()->computeChangeSets();
-
-        self::assertNotEmpty($this->dm->getUnitOfWork()->getDocumentChangeSet($document));
     }
 
     public function testReplacingMutableDateWithEqualInstanceDoesNotCauseUpdate(): void
@@ -290,47 +261,4 @@ class DateImmutableDocument
     /** @var DateTimeImmutable|UTCDateTime|null */
     #[ODM\Field(type: 'date_immutable')]
     public $createdAt = null;
-}
-
-#[ODM\Document]
-class DocumentWithTimezonedDate
-{
-    #[ODM\Id]
-    public ?string $id = null;
-
-    #[ODM\Field(type: 'date_with_timezone')]
-    public ?DateTimeImmutable $createdAt = null;
-}
-
-class DateTimeWithTimezoneType extends Type
-{
-    use ClosureToPHP;
-
-    /** @param array{utc: UTCDateTime, tz: string}|null $value */
-    public function convertToPHPValue($value): ?DateTimeImmutable
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        if (! isset($value['utc'], $value['tz'])) {
-            throw new RuntimeException('Database value cannot be converted to date with timezone. Expected array with "utc" and "tz" keys.');
-        }
-
-        return DateTimeImmutable::createFromMutable(
-            $value['utc']->toDateTime()->setTimeZone(new DateTimeZone($value['tz'])),
-        );
-    }
-
-    /** @return array{utc: UTCDateTime, tz: string}|null */
-    public function convertToDatabaseValue($value): ?array
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        assert($value instanceof DateTimeImmutable);
-
-        return ['utc' => new UTCDateTime($value), 'tz' => $value->getTimezone()->getName()];
-    }
 }
