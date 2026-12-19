@@ -132,17 +132,32 @@ $registry = new TypeRegistry($serviceProvider);
 
 To access the type of a mapped field, use the `ClassMetadata::getFieldType()` method.
 
-## Value objects are compared through their database representation
+## Immutable values are compared through their database representation
 
-When the old and new values of a mapped field are both objects, the ODM now
-compares their database representation, obtained with the field type's
-`convertToDatabaseValue()` method. A value object replaced by an equal one no
-longer triggers an update. This also covers `date` and `date_immutable` fields,
-previously compared by a hard-coded check for the `date` type only.
+When the value of a mapped field is replaced by another instance and the
+original value is immutable, the ODM compares the database representation of
+both values, obtained with the field type's `convertToDatabaseValue()` method.
+Replacing an immutable value with an equal one no longer triggers an update.
 
-Custom types need no interface: they take part as soon as they convert values to
-a comparable database representation. Types that cannot be compared keep the
-previous behavior and the field is considered changed.
+Immutable values are instances of exactly `BcMath\Number` and the BSON classes
+`Binary`, `Decimal128`, `Document`, `Int64`, `Javascript`, `MaxKey`, `MinKey`,
+`ObjectId`, `Regex`, `Timestamp` and `UTCDateTime`. Subclasses are not included.
+
+Values implementing `DateTimeInterface`, whatever the field mapping type
+(`date`, `date_immutable`, `date_ts` or a custom type), are also compared
+through their database representation: the hydrator assigns a clone of the date
+to the document, except for `DateTimeImmutable`, and the snapshots keep their
+own copy of the value, so modifications made in place are detected and the old
+value of the change set stays pristine. Replacing a date with an equal instance
+does not trigger an update. This also fixes a bug of 2.17: on a document
+persisted or flushed in the same unit of work, modifying a date in place and
+then assigning a copy of it skipped the update. The sequence is now always
+detected. `DateTimeImmutable` values are shared with the snapshot: they cannot
+be modified in place.
+
+Other object and array values are mutable and share the snapshot instance, so
+the value may have been modified in place before the comparison. They are
+compared by identity, as in previous versions.
 
 ## Identity map identifier collisions are deprecated
 

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Doctrine\ODM\MongoDB\Tests\Functional;
 
 use DateTime;
+use DateTimeImmutable;
+use Doctrine\ODM\MongoDB\Mapping\Annotations as ODM;
 use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
 use Documents\User;
 use InvalidArgumentException;
@@ -38,35 +40,139 @@ class DateTest extends BaseTestCase
     }
 
     /**
-     * @param DateTime|UTCDateTime $oldValue
-     * @param DateTime|UTCDateTime $newValue
+     * @param DateTimeImmutable|UTCDateTime $oldValue
+     * @param DateTimeImmutable|UTCDateTime $newValue
      */
     #[DataProvider('provideEquivalentDates')]
-    public function testDateInstanceChangeDoesNotCauseUpdateIfValueIsTheSame($oldValue, $newValue): void
+    public function testImmutableDateInstanceChangeDoesNotCauseUpdateIfValueIsTheSame($oldValue, $newValue): void
     {
-        $user = new User();
-        $user->setCreatedAt($oldValue);
-        $this->dm->persist($user);
+        $document            = new DateImmutableDocument();
+        $document->createdAt = $oldValue;
+        $this->dm->persist($document);
         $this->dm->flush();
         $this->dm->clear();
 
-        $user = $this->dm->getRepository($user::class)->findOneBy([]);
-        $user->setCreatedAt($newValue);
+        $document            = $this->dm->getRepository($document::class)->findOneBy([]);
+        $document->createdAt = $newValue;
         $this->dm->getUnitOfWork()->computeChangeSets();
-        $changeset = $this->dm->getUnitOfWork()->getDocumentChangeSet($user);
+        $changeset = $this->dm->getUnitOfWork()->getDocumentChangeSet($document);
         self::assertEmpty($changeset);
     }
 
     public static function provideEquivalentDates(): array
     {
         return [
-            [new DateTime('1985-09-01 00:00:00'), new DateTime('1985-09-01 00:00:00')],
-            [new DateTime('2012-07-11T14:55:14-04:00'), new DateTime('2012-07-11T19:55:14+01:00')],
-            [new DateTime('@1342033881'), new UTCDateTime(1342033881000)],
-            [DateTime::createFromFormat('U.u', '100000000.123'), new UTCDateTime(100000000123)],
-            [DateTime::createFromFormat('U.u', '100000000.123000'), new UTCDateTime(100000000123)],
-            [new UTCDateTime(100000000123), DateTime::createFromFormat('U.u', '100000000.123')],
+            [new DateTimeImmutable('1985-09-01 00:00:00'), new DateTimeImmutable('1985-09-01 00:00:00')],
+            // The same instant in different timezones compares equal.
+            [new DateTimeImmutable('2012-07-11T14:55:14-04:00'), new DateTimeImmutable('2012-07-11T19:55:14+01:00')],
+            [new UTCDateTime(1342033881000), new UTCDateTime(1342033881000)],
+            [DateTimeImmutable::createFromFormat('U.u', '100000000.123'), new UTCDateTime(100000000123)],
+            [DateTimeImmutable::createFromFormat('U.u', '100000000.123000'), new UTCDateTime(100000000123)],
+            [new UTCDateTime(100000000123), DateTimeImmutable::createFromFormat('U.u', '100000000.123')],
         ];
+    }
+
+    public function testLoadingDocumentDoesNotCauseUpdate(): void
+    {
+        // The hydrator assigns a clone of the date to the document and keeps
+        // the original value as the snapshot. Loading a document must not
+        // mark the date as changed.
+        $user = new User();
+        $user->setCreatedAt(new DateTime('1985-09-01 00:00:00'));
+        $this->dm->persist($user);
+        $this->dm->flush();
+        $this->dm->clear();
+
+        $user = $this->dm->getRepository($user::class)->findOneBy([]);
+        $this->dm->getUnitOfWork()->computeChangeSets();
+
+        self::assertEmpty($this->dm->getUnitOfWork()->getDocumentChangeSet($user));
+        self::assertNotSame(
+            $user->getCreatedAt(),
+            $this->dm->getDocumentRegistry()->getOriginalDocumentData($user)['createdAt'],
+        );
+    }
+
+    public function testReplacingMutableDateWithEqualInstanceDoesNotCauseUpdate(): void
+    {
+        // Date fields are compared through their database representation, as
+        // in 2.17: replacing the date with an equal instance is not a change.
+        $user = new User();
+        $user->setCreatedAt(new DateTime('1985-09-01 00:00:00'));
+        $this->dm->persist($user);
+        $this->dm->flush();
+        $this->dm->clear();
+
+        $user = $this->dm->getRepository($user::class)->findOneBy([]);
+        $user->setCreatedAt(new DateTime('1985-09-01 00:00:00'));
+
+        $this->dm->getUnitOfWork()->computeChangeSets();
+
+        self::assertEmpty($this->dm->getUnitOfWork()->getDocumentChangeSet($user));
+    }
+
+    public function testMutatedDateReplacedByCloneIsPersistedAfterPersist(): void
+    {
+        // The document was persisted in the same unit of work: the snapshot
+        // shares the instance with the document. The modification made in
+        // place before replacing the value must still be persisted.
+        $user = new User();
+        $user->setCreatedAt(new DateTime('2020-01-01 10:00:00'));
+        $this->dm->persist($user);
+        $this->dm->flush();
+
+        $date = $user->getCreatedAt();
+        self::assertInstanceOf(DateTime::class, $date);
+        $date->setDate(2021, 1, 1);
+        $user->setCreatedAt(clone $date);
+
+        $this->dm->flush();
+        $this->dm->clear();
+
+        $user = $this->dm->find($user::class, $user->getId());
+        self::assertInstanceOf(User::class, $user);
+        self::assertSame('2021-01-01', $user->getCreatedAt()->format('Y-m-d'));
+    }
+
+    public function testReplacingImmutableOriginalInDateFieldDoesNotCauseUpdate(): void
+    {
+        // The original value is immutable, so it still reflects the database:
+        // replacing it with an equal instance is not a change. This only holds
+        // without reloading: a hydrated date field holds a DateTime.
+        $user = new User();
+        $user->setCreatedAt(new DateTimeImmutable('2020-01-01 10:00:00'));
+        $this->dm->persist($user);
+        $this->dm->flush();
+
+        $user->setCreatedAt(new DateTimeImmutable('2020-01-01 10:00:00'));
+
+        $this->dm->getUnitOfWork()->computeChangeSets();
+
+        self::assertEmpty($this->dm->getUnitOfWork()->getDocumentChangeSet($user));
+    }
+
+    public function testMutatedDateReplacedByCloneIsChanged(): void
+    {
+        $user = new User();
+        $user->setCreatedAt(new DateTime('2020-01-01 10:00:00'));
+        $this->dm->persist($user);
+        $this->dm->flush();
+        $this->dm->clear();
+
+        $user = $this->dm->getRepository($user::class)->findOneBy([]);
+
+        // The date of the document is modified in place, then replaced by a
+        // clone. The database representation is the same on both sides, but
+        // the value in the database is the one before the modification. The
+        // change must not be skipped.
+        $date = $user->getCreatedAt();
+        self::assertInstanceOf(DateTime::class, $date);
+        $date->setDate(2021, 1, 1);
+        $user->setCreatedAt(clone $date);
+
+        $this->dm->getUnitOfWork()->computeChangeSets();
+
+        self::assertNotEmpty($this->dm->getUnitOfWork()->getDocumentChangeSet($user));
     }
 
     public function testDateInstanceChangeWhenValueDifferenceIsSubSecond(): void
@@ -99,6 +205,10 @@ class DateTest extends BaseTestCase
 
     public function testDateInstanceValueChangeDoesCauseUpdateIfValueIsTheSame(): void
     {
+        // The hydrator assigns a clone of the date to the document and the
+        // snapshot keeps its own copy. A modification made in place is
+        // therefore visible through the property only, and the old value of
+        // the change set is pristine.
         $user = new User();
         $user->setCreatedAt(new DateTime('1985-09-01'));
         $this->dm->persist($user);
@@ -113,6 +223,7 @@ class DateTest extends BaseTestCase
         $this->dm->getUnitOfWork()->computeChangeSets();
         $changeset = $this->dm->getUnitOfWork()->getDocumentChangeSet($user);
         self::assertNotEmpty($changeset);
+        self::assertNotEquals($changeset['createdAt'][0], $changeset['createdAt'][1]);
     }
 
     public function testOldDate(): void
@@ -139,4 +250,15 @@ class DateTest extends BaseTestCase
         self::assertInstanceOf(DateTime::class, $user->getCreatedAt());
         self::assertEquals('1900-01-01', $user->getCreatedAt()->format('Y-m-d'));
     }
+}
+
+#[ODM\Document]
+class DateImmutableDocument
+{
+    #[ODM\Id]
+    public ?string $id = null;
+
+    /** @var DateTimeImmutable|UTCDateTime|null */
+    #[ODM\Field(type: 'date_immutable')]
+    public $createdAt = null;
 }

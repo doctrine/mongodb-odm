@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Doctrine\ODM\MongoDB;
 
+use BcMath\Number;
+use DateTimeImmutable;
+use DateTimeInterface;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\Common\EventManager;
@@ -26,7 +29,17 @@ use Doctrine\Persistence\Mapping\RuntimeReflectionService;
 use Doctrine\Persistence\NotifyPropertyChanged;
 use Doctrine\Persistence\PropertyChangedListener;
 use InvalidArgumentException;
+use MongoDB\BSON\Binary;
+use MongoDB\BSON\Decimal128;
 use MongoDB\BSON\Document;
+use MongoDB\BSON\Int64;
+use MongoDB\BSON\Javascript;
+use MongoDB\BSON\MaxKey;
+use MongoDB\BSON\MinKey;
+use MongoDB\BSON\ObjectId;
+use MongoDB\BSON\Regex;
+use MongoDB\BSON\Timestamp;
+use MongoDB\BSON\UTCDateTime;
 use MongoDB\Driver\Exception\RuntimeException;
 use MongoDB\Driver\Session;
 use MongoDB\Driver\WriteConcern;
@@ -116,6 +129,29 @@ final class UnitOfWork implements PropertyChangedListener
         'readConcern' => 1,
         'readPreference' => 1,
         'writeConcern' => 1,
+    ];
+
+    /**
+     * Classes whose instances cannot be modified in place. Only values of these
+     * exact classes are compared through their database representation; any
+     * other object shares its instance with the snapshot and is compared by
+     * identity. Values implementing DateTimeInterface are also compared through
+     * their database representation: they are decoupled from the snapshot (see
+     * self::snapshotOriginalData()).
+     */
+    private const IMMUTABLE_VALUE_CLASSES = [
+        Number::class     => true,
+        Binary::class     => true,
+        Decimal128::class        => true,
+        Document::class          => true,
+        Int64::class             => true,
+        Javascript::class        => true,
+        MaxKey::class            => true,
+        MinKey::class            => true,
+        ObjectId::class          => true,
+        Regex::class             => true,
+        Timestamp::class         => true,
+        UTCDateTime::class       => true,
     ];
 
     /**
@@ -615,6 +651,28 @@ final class UnitOfWork implements PropertyChangedListener
     }
 
     /**
+     * Prepares the data snapshot used by the change set computation. Values
+     * implementing DateTimeInterface, except DateTimeImmutable, are cloned: the
+     * document holds its own instance, so an in-place modification is visible
+     * through the property without touching the snapshot. DateTimeImmutable,
+     * BSON and other immutable values cannot be modified and are shared.
+     *
+     * @param array<string, mixed> $actualData
+     *
+     * @return array<string, mixed>
+     */
+    private static function snapshotOriginalData(array $actualData): array
+    {
+        foreach ($actualData as $fieldName => $value) {
+            if ($value instanceof DateTimeInterface && ! $value instanceof DateTimeImmutable) {
+                $actualData[$fieldName] = clone $value;
+            }
+        }
+
+        return $actualData;
+    }
+
+    /**
      * Used to do the common work of computeChangeSet and recomputeSingleDocumentChangeSet
      *
      * @phpstan-param ClassMetadata<T> $class
@@ -635,7 +693,7 @@ final class UnitOfWork implements PropertyChangedListener
         if ($isNewDocument) {
             // Document is either NEW or MANAGED but not yet fully persisted (only has an id).
             // These result in an INSERT.
-            $objectState->originalData = $actualData;
+            $objectState->originalData = $this->snapshotOriginalData($actualData);
             $changeSet                 = [];
             foreach ($actualData as $propName => $actualValue) {
                 /* At this PersistentCollection shouldn't be here, probably it
@@ -756,33 +814,32 @@ final class UnitOfWork implements PropertyChangedListener
                     continue;
                 }
 
-                // Skip fields whose object or array values share the same database representation
+                // Skip fields whose values share the same database
+                // representation. Values implementing DateTimeInterface are
+                // always compared through their database representation: the
+                // document and the snapshot hold distinct instances (the
+                // hydrator assigns a clone, the snapshots keep pristine
+                // copies), so an in-place modification is visible on one side
+                // only. Other object and array values share the snapshot
+                // instance, which may have been modified in place: only values
+                // of known immutable classes are compared by value.
                 if (
-                    (is_object($orgValue) || is_array($orgValue))
-                    && (is_object($actualValue) || is_array($actualValue))
+                    is_object($orgValue)
+                    && is_object($actualValue)
                     && isset($class->fieldMappings[$propName])
+                    && (
+                        $orgValue instanceof DateTimeInterface
+                        || isset(self::IMMUTABLE_VALUE_CLASSES[$orgValue::class])
+                    )
                 ) {
-                    $fieldType           = $class->getFieldType($propName);
-                    $orgDatabaseValue    = $fieldType->convertToDatabaseValue($orgValue);
-                    $actualDatabaseValue = $fieldType->convertToDatabaseValue($actualValue);
+                    $fieldType     = $class->getFieldType($propName);
+                    $dbOrgValue    = $fieldType->convertToDatabaseValue($orgValue);
+                    $dbActualValue = $fieldType->convertToDatabaseValue($actualValue);
 
-                    if ($orgDatabaseValue === $actualDatabaseValue) {
+                    // Loose comparison compares the converted values by content.
+                    // phpcs:ignore SlevomatCodingStandard.Operators.DisallowEqualOperators.DisallowedEqualOperator
+                    if ($dbOrgValue == $dbActualValue) {
                         continue;
-                    }
-
-                    // Compare the BSON representation by content. The value is
-                    // wrapped so BSON values such as UTCDateTime or ObjectId,
-                    // and values nested in arrays, are compared by value.
-                    try {
-                        if (
-                            (string) Document::fromPHP(['value' => $orgDatabaseValue])
-                            === (string) Document::fromPHP(['value' => $actualDatabaseValue])
-                        ) {
-                            continue;
-                        }
-                    } catch (UnexpectedValueException) {
-                        // Keep the previous behavior for values that cannot be
-                        // serialized to BSON: the field is considered changed.
                     }
                 }
 
@@ -805,7 +862,7 @@ final class UnitOfWork implements PropertyChangedListener
                     ? $changeSet + $this->documentChangeSets[$oid]
                     : $changeSet;
 
-                $objectState->originalData = $actualData;
+                $objectState->originalData = $this->snapshotOriginalData($actualData);
                 $this->scheduleForUpdate($document);
             }
         }
