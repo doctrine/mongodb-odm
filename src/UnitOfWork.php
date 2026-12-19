@@ -25,7 +25,7 @@ use Doctrine\Persistence\Mapping\RuntimeReflectionService;
 use Doctrine\Persistence\NotifyPropertyChanged;
 use Doctrine\Persistence\PropertyChangedListener;
 use InvalidArgumentException;
-use MongoDB\BSON\UTCDateTime;
+use MongoDB\BSON\Document;
 use MongoDB\Driver\Exception\RuntimeException;
 use MongoDB\Driver\Session;
 use MongoDB\Driver\WriteConcern;
@@ -724,20 +724,33 @@ final class UnitOfWork implements PropertyChangedListener
                     continue;
                 }
 
-                // skip equivalent date values
-                if (isset($class->fieldMappings[$propName]['type']) && $class->fieldMappings[$propName]['type'] === 'date') {
-                    $dateType      = $class->getFieldType($propName);
-                    $dbOrgValue    = $dateType->convertToDatabaseValue($orgValue);
-                    $dbActualValue = $dateType->convertToDatabaseValue($actualValue);
+                // Skip fields whose object or array values share the same database representation
+                if (
+                    (is_object($orgValue) || is_array($orgValue))
+                    && (is_object($actualValue) || is_array($actualValue))
+                    && isset($class->fieldMappings[$propName])
+                ) {
+                    $fieldType           = $class->getFieldType($propName);
+                    $orgDatabaseValue    = $fieldType->convertToDatabaseValue($orgValue);
+                    $actualDatabaseValue = $fieldType->convertToDatabaseValue($actualValue);
 
-                    // Loose comparison is only safe when both values are UTC dates. A custom
-                    // type overriding "date" may produce a different database representation.
-                    if ($dbOrgValue instanceof UTCDateTime && $dbActualValue instanceof UTCDateTime) {
-                        // We rely on loose comparison to compare every field
-                        // phpcs:ignore SlevomatCodingStandard.Operators.DisallowEqualOperators.DisallowedEqualOperator
-                        if ($dbOrgValue == $dbActualValue) {
+                    if ($orgDatabaseValue === $actualDatabaseValue) {
+                        continue;
+                    }
+
+                    // Compare the BSON representation by content. The value is
+                    // wrapped so BSON values such as UTCDateTime or ObjectId,
+                    // and values nested in arrays, are compared by value.
+                    try {
+                        if (
+                            (string) Document::fromPHP(['value' => $orgDatabaseValue])
+                            === (string) Document::fromPHP(['value' => $actualDatabaseValue])
+                        ) {
                             continue;
                         }
+                    } catch (UnexpectedValueException) {
+                        // Keep the previous behavior for values that cannot be
+                        // serialized to BSON: the field is considered changed.
                     }
                 }
 
@@ -746,6 +759,16 @@ final class UnitOfWork implements PropertyChangedListener
             }
 
             if ($changeSet) {
+                // Keep the original value of fields already in the change set: the
+                // original data was updated by a previous computation in this flush.
+                foreach ($changeSet as $propName => $change) {
+                    if (! isset($this->documentChangeSets[$oid][$propName])) {
+                        continue;
+                    }
+
+                    $changeSet[$propName][0] = $this->documentChangeSets[$oid][$propName][0];
+                }
+
                 $this->documentChangeSets[$oid] = isset($this->documentChangeSets[$oid])
                     ? $changeSet + $this->documentChangeSets[$oid]
                     : $changeSet;
@@ -977,7 +1000,8 @@ final class UnitOfWork implements PropertyChangedListener
      *
      * The passed document must be a managed document. If the document already has a change set
      * because this method is invoked during a commit cycle then the change sets are added.
-     * whereby changes detected in this method prevail.
+     * Changes detected in this method prevail for the new values, while the original values
+     * already stored in the change set are kept.
      *
      * @phpstan-param ClassMetadata<T> $class
      * @phpstan-param T $document
@@ -1048,13 +1072,13 @@ final class UnitOfWork implements PropertyChangedListener
             $objectState->identifier = $oid;
         }
 
-        $objectState->state = PersistenceState::Managed;
-
         if ($upsert) {
             $this->scheduleForUpsert($class, $document);
         } else {
             $this->scheduleForInsert($class, $document);
         }
+
+        $objectState->state = PersistenceState::Managed;
     }
 
     /**
@@ -1203,13 +1227,11 @@ final class UnitOfWork implements PropertyChangedListener
             throw new InvalidArgumentException('Document can not be scheduled for insertion twice.');
         }
 
-        $this->scheduledDocumentInsertions[$oid] = $document;
-
-        if ($this->documentRegistry->getObjectState($document)?->identifier === null) {
-            return;
+        if ($this->documentRegistry->getObjectState($document)?->identifier !== null) {
+            $this->addToIdentityMap($document);
         }
 
-        $this->addToIdentityMap($document);
+        $this->scheduledDocumentInsertions[$oid] = $document;
     }
 
     /**
@@ -1222,6 +1244,7 @@ final class UnitOfWork implements PropertyChangedListener
      * @phpstan-param T $document
      *
      * @throws InvalidArgumentException
+     * @throws DocumentIdentityCollisionException
      *
      * @template T of object
      */
@@ -1245,9 +1268,11 @@ final class UnitOfWork implements PropertyChangedListener
             throw new InvalidArgumentException('Document can not be scheduled for upsert twice.');
         }
 
-        $this->scheduledDocumentUpserts[$oid]                                  = $document;
         $this->documentRegistry->getOrCreateObjectState($document)->identifier = $class->getIdentifierValue($document);
+
         $this->addToIdentityMap($document);
+
+        $this->scheduledDocumentUpserts[$oid] = $document;
     }
 
     /**
@@ -1331,6 +1356,7 @@ final class UnitOfWork implements PropertyChangedListener
             }
 
             unset($this->scheduledDocumentInsertions[$oid]);
+            $this->documentRegistry->removeObjectState($document);
 
             return; // document has not been persisted yet, so nothing more to do.
         }
@@ -1394,17 +1420,15 @@ final class UnitOfWork implements PropertyChangedListener
      *
      * @internal
      */
-    public function addToIdentityMap(object $document): bool
+    public function addToIdentityMap(object $document): void
     {
         $class = $this->dm->getClassMetadata($document::class);
 
         if (! $this->documentRegistry->addToIdentityMap($class, $document)) {
-            return false;
+            return;
         }
 
         $this->registerPropertyChangedListener($document);
-
-        return true;
     }
 
     /**
@@ -2740,6 +2764,12 @@ final class UnitOfWork implements PropertyChangedListener
 
         if (! isset($class->fieldMappings[$propertyName])) {
             return; // ignore non-persistent fields
+        }
+
+        // Keep the original value of a field already in the change set: the
+        // listener reports the value before each change, not the persisted one.
+        if (isset($this->documentChangeSets[$oid][$propertyName])) {
+            $oldValue = $this->documentChangeSets[$oid][$propertyName][0];
         }
 
         // Update changeset and mark document for synchronization

@@ -146,7 +146,7 @@ class DocumentManager implements ObjectManager
             [],
             $this->config->getDriverOptions(),
         );
-        $this->documentRegistry = new DocumentRegistry();
+        $this->documentRegistry = new DocumentRegistry($this->config);
 
         $metadataFactoryClassName = $this->config->getClassMetadataFactoryName();
         $this->metadataFactory    = new $metadataFactoryClassName();

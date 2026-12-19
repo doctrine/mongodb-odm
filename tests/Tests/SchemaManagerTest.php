@@ -119,7 +119,7 @@ class SchemaManagerTest extends BaseTestCase
                 $this->documentCollections[$cm->getCollection()] = $this->getMockCollection($cm->getCollection());
             }
 
-            $this->documentDatabases[$this->getDatabaseName($cm)] ??= $this->getMockDatabase();
+            $this->documentDatabases[$this->getDatabaseName($cm)] ??= $this->getMockDatabase($this->getDatabaseName($cm));
         }
 
         $client->method('getDatabase')->willReturnCallback(fn (string $db) => $this->documentDatabases[$db]);
@@ -1127,7 +1127,7 @@ EOT;
     {
         foreach ($this->documentDatabases as $database) {
             $database
-                ->expects($this->atLeastOnce())
+                ->expects($this->once())
                 ->method('drop')
                 ->with($this->writeOptions($expectedWriteOptions));
         }
@@ -1395,6 +1395,16 @@ EOT;
                 'expected' => true,
                 'mongoIndex' => ['collation' => ['locale' => 'en', 'strength' => 2]],
                 'documentIndex' => ['options' => ['collation' => ['locale' => 'en', 'strength' => 2]]],
+            ],
+            'collationListedWithAllFields' => [
+                'expected' => true,
+                'mongoIndex' => ['collation' => ['locale' => 'en', 'caseLevel' => false, 'caseFirst' => 'off', 'strength' => 2, 'numericOrdering' => false, 'alternate' => 'non-ignorable', 'maxVariable' => 'punct', 'normalization' => false, 'backwards' => false, 'version' => '57.1']],
+                'documentIndex' => ['options' => ['collation' => ['strength' => 2, 'locale' => 'en']]],
+            ],
+            'collationListedWithAllFieldsMismatch' => [
+                'expected' => false,
+                'mongoIndex' => ['collation' => ['locale' => 'en', 'caseLevel' => false, 'caseFirst' => 'off', 'strength' => 2, 'numericOrdering' => false, 'alternate' => 'non-ignorable', 'maxVariable' => 'punct', 'normalization' => false, 'backwards' => false, 'version' => '57.1']],
+                'documentIndex' => ['options' => ['collation' => ['locale' => 'en', 'strength' => 1]]],
             ],
             // wildcardProjection option
             'wildcardProjectionOnlyInMongoIndex' => [
@@ -1678,9 +1688,10 @@ EOT;
         return $collection;
     }
 
-    private function getMockDatabase(): Database&MockObject
+    private function getMockDatabase(string $name): Database&MockObject
     {
         $db = $this->createMock(Database::class);
+        $db->method('getDatabaseName')->willReturn($name);
         $db->expects($this->atLeast(0))->method('getCollection')->willReturnCallback(fn (string $collection) => $this->documentCollections[$collection]);
         $db->method('selectGridFSBucket')->willReturnCallback(fn (array $options) => $this->documentBuckets[$options['bucketName']]);
         $db->method('listCollections')->willReturnCallback(function () {

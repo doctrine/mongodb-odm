@@ -6,7 +6,9 @@ namespace Doctrine\ODM\MongoDB\Tests;
 
 use Closure;
 use DateTime;
+use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\ODM\MongoDB\APM\CommandLogger;
+use Doctrine\ODM\MongoDB\DocumentIdentityCollisionException;
 use Doctrine\ODM\MongoDB\Mapping\Attribute as ODM;
 use Doctrine\ODM\MongoDB\MongoDBException;
 use Doctrine\ODM\MongoDB\Registry\ParentAssociation;
@@ -22,6 +24,7 @@ use Documents\ForumStar;
 use Documents\ForumUser;
 use Documents\Functional\NotSaved;
 use Documents\Group;
+use Documents\Phonenumber;
 use Documents\User;
 use MongoDB\BSON\ObjectId;
 use MongoDB\Collection as MongoDBCollection;
@@ -37,6 +40,8 @@ use function sprintf;
 
 class UnitOfWorkTest extends BaseTestCase
 {
+    use CaptureDeprecationMessages;
+
     public function testIsDocumentScheduled(): void
     {
         $class = $this->dm->getClassMetadata(ForumUser::class);
@@ -65,6 +70,65 @@ class UnitOfWorkTest extends BaseTestCase
         $this->uow->scheduleForUpsert($class, $user);
         self::assertFalse($this->uow->isScheduledForInsert($user));
         self::assertTrue($this->uow->isScheduledForUpsert($user));
+    }
+
+    public function testScheduleForUpsertWithSameIdTriggersDeprecation(): void
+    {
+        $class = $this->dm->getClassMetadata(ForumUser::class);
+        $id    = new ObjectId();
+
+        $first     = new ForumUser();
+        $first->id = $id;
+        $this->uow->scheduleForUpsert($class, $first);
+
+        $second     = new ForumUser();
+        $second->id = $id;
+
+        $this->captureDeprecationMessages(
+            fn () => $this->uow->scheduleForUpsert($class, $second),
+            $errors,
+        );
+
+        self::assertCount(1, $errors);
+    }
+
+    public function testScheduleForUpsertWithSameIdThrowsWhenEnabled(): void
+    {
+        $this->config->setRejectIdCollisionInIdentityMap(true);
+
+        $class = $this->dm->getClassMetadata(ForumUser::class);
+        $id    = new ObjectId();
+
+        $first     = new ForumUser();
+        $first->id = $id;
+        $this->uow->scheduleForUpsert($class, $first);
+
+        $second     = new ForumUser();
+        $second->id = $id;
+
+        try {
+            $this->uow->scheduleForUpsert($class, $second);
+            self::fail('Expected a DocumentIdentityCollisionException.');
+        } catch (DocumentIdentityCollisionException) {
+        }
+
+        self::assertFalse($this->uow->isScheduledForUpsert($second));
+        self::assertSame(UnitOfWork::STATE_NEW, $this->uow->getDocumentState($second));
+    }
+
+    public function testAddToIdentityMapWithSameDocumentDoesNotTriggerDeprecation(): void
+    {
+        $class    = $this->dm->getClassMetadata(ForumUser::class);
+        $user     = new ForumUser();
+        $user->id = new ObjectId();
+        $this->uow->scheduleForUpsert($class, $user);
+
+        $this->captureDeprecationMessages(
+            fn () => $this->uow->addToIdentityMap($user),
+            $errors,
+        );
+
+        self::assertSame([], $errors);
     }
 
     public function testGetScheduledDocumentUpserts(): void
@@ -493,6 +557,81 @@ class UnitOfWorkTest extends BaseTestCase
         $changeSet = $this->uow->getDocumentChangeSet($user);
 
         self::assertArrayHasKey('groups', $changeSet);
+    }
+
+    public function testRecomputeKeepsOriginalValueOfFieldChangedAgain(): void
+    {
+        $user = new User();
+        $user->setUsername('original');
+        $this->uow->persist($user);
+        $this->uow->commit();
+
+        $user->setUsername('changed');
+        $this->uow->computeChangeSets();
+
+        $user->setUsername('changed again');
+        $this->uow->recomputeSingleDocumentChangeSet($this->dm->getClassMetadata(User::class), $user);
+
+        self::assertSame(['original', 'changed again'], $this->uow->getDocumentChangeSet($user)['username']);
+    }
+
+    public function testComputeChangeSetsKeepsOriginalValueOfFieldChangedAgain(): void
+    {
+        $user = new User();
+        $user->setUsername('original');
+        $this->uow->persist($user);
+        $this->uow->commit();
+
+        $user->setUsername('changed');
+        $this->uow->computeChangeSets();
+
+        $user->setUsername('changed again');
+        $this->uow->computeChangeSets();
+
+        self::assertSame(['original', 'changed again'], $this->uow->getDocumentChangeSet($user)['username']);
+    }
+
+    public function testRecomputeKeepsOriginalValueOfReplacedCollection(): void
+    {
+        $user = new User();
+        $user->addPhonenumber(new Phonenumber('111'));
+        $this->uow->persist($user);
+        $this->uow->commit();
+
+        $originalPhonenumbers = $user->getPhonenumbers();
+        $user->setPhonenumbers(new ArrayCollection([new Phonenumber('222')]));
+        $this->uow->computeChangeSets();
+
+        // A listener, such as a timestampable one, changes another field and recomputes the change set
+        $user->setUsername('changed in listener');
+        $this->uow->recomputeSingleDocumentChangeSet($this->dm->getClassMetadata(User::class), $user);
+
+        $changeSet = $this->uow->getDocumentChangeSet($user);
+        self::assertSame($originalPhonenumbers, $changeSet['phonenumbers'][0]);
+        self::assertSame($user->getPhonenumbers(), $changeSet['phonenumbers'][1]);
+    }
+
+    public function testRecomputeUsesOriginalValueForIncrementDifference(): void
+    {
+        $user = new User();
+        $this->uow->persist($user);
+        $this->uow->commit();
+
+        $user->incrementCount();
+        $this->uow->computeChangeSets();
+        $user->incrementCount(2);
+
+        $user->setUsername('changed in listener');
+        $this->uow->recomputeSingleDocumentChangeSet($this->dm->getClassMetadata(User::class), $user);
+
+        $this->uow->commit();
+
+        $id = $user->getId();
+        $this->dm->clear();
+
+        $user = $this->dm->find(User::class, $id);
+        self::assertInstanceOf(User::class, $user);
+        self::assertSame(3, $user->getCount());
     }
 
     public function testRecomputeChangesetForUninitializedProxyDoesNotCreateChangeset(): void
