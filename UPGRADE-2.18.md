@@ -1,5 +1,10 @@
 # UPGRADE FROM 2.17 to 2.18
 
+## PHP 8.2 is required
+
+The library now requires PHP 8.2. Recent versions of `ext-mongodb` require PHP
+8.2, so PHP 8.1 can no longer be supported.
+
 ## Removed previously internal, deprecated `UnitOfWork` methods
 
 The following methods, previously marked `@internal` have been removed from
@@ -126,3 +131,38 @@ $registry = new TypeRegistry($serviceProvider);
 ```
 
 To access the type of a mapped field, use the `ClassMetadata::getFieldType()` method.
+
+## Value objects are compared through their database representation
+
+When the old and new values of a mapped field are both objects, the ODM now
+compares their database representation, obtained with the field type's
+`convertToDatabaseValue()` method. A value object replaced by an equal one no
+longer triggers an update. This also covers `date` and `date_immutable` fields,
+previously compared by a hard-coded check for the `date` type only.
+
+Custom types need no interface: they take part as soon as they convert values to
+a comparable database representation. Types that cannot be compared keep the
+previous behavior and the field is considered changed.
+
+## Identity map identifier collisions are deprecated
+
+Adding a different document to the identity map with an already mapped
+identifier now triggers a deprecation, and will throw in 3.0. Enable
+`Configuration::setRejectIdCollisionInIdentityMap(true)` to throw a
+`Doctrine\ODM\MongoDB\DocumentIdentityCollisionException` now.
+
+## Default values of missing fields are restored for lazy objects
+
+Lazy ghost and ProxyManager proxies unset the properties of the document to
+intercept reads. When a document loaded through a reference was hydrated, a
+mapped property whose field was missing from the database stayed uninitialized,
+even when the property declared a default value. Accessing it threw an `Error`.
+
+Generated hydrators now restore the declared default values of mapped
+properties when a lazy ghost or ProxyManager proxy is hydrated, to match native
+lazy objects. Native lazy objects are not affected: they already restored these
+values. Regular document loads and partial projections are unchanged.
+
+Flushing a document hydrated through a proxy therefore stores the default value
+of fields missing from the database. Direct `find()` and native lazy objects
+already behaved this way.

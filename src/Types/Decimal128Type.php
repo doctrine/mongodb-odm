@@ -31,7 +31,7 @@ class Decimal128Type extends Type implements Incrementable, Versionable
 
     public function diff(mixed $old, mixed $new): string
     {
-        return bcsub($new, $old);
+        return bcsub($new, $old ?? '0');
     }
 
     public function getNextVersion(mixed $current): string
