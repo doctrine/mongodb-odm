@@ -581,7 +581,10 @@ class DocumentManager implements ObjectManager
         }
 
         $document = $this->lazyObjectFactory->getProxy($class, $identifier);
-        $this->unitOfWork->registerManaged($document, $identifier, [$class->identifier => $identifier]);
+        // registerManaged() expects the identifier in its database representation,
+        // the original data keeps the PHP representation like hydration does
+        $databaseIdentifier = $class->getDatabaseIdentifierValue($identifier);
+        $this->unitOfWork->registerManaged($document, $databaseIdentifier, [$class->identifier => $identifier]);
 
         return $document;
     }
@@ -614,9 +617,11 @@ class DocumentManager implements ObjectManager
             return $document;
         }
 
-        $document = $class->newInstance();
-        $class->setIdentifierValue($document, $identifier);
-        $this->unitOfWork->registerManaged($document, $identifier, []);
+        // setIdentifierValue() and registerManaged() expect the identifier in its database representation
+        $databaseIdentifier = $class->getDatabaseIdentifierValue($identifier);
+        $document           = $class->newInstance();
+        $class->setIdentifierValue($document, $databaseIdentifier);
+        $this->unitOfWork->registerManaged($document, $databaseIdentifier, []);
 
         return $document;
     }
