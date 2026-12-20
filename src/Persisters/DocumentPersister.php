@@ -646,8 +646,8 @@ final class DocumentPersister
     {
         if ($document !== null) {
             $hints[Query::HINT_REFRESH] = true;
-            $id                         = $this->class->getPHPIdentifierValue($result['_id']);
-            $this->uow->registerManaged($document, $id, $result);
+            // registerManaged() expects the identifier in its database representation
+            $this->uow->registerManaged($document, $result['_id'], $result);
         }
 
         return $this->uow->getOrCreateDocument($this->class->name, $result, $hints, $document);

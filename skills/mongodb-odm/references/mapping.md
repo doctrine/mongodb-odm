@@ -157,7 +157,7 @@ $configuration->setTypeProvider($typeRegistry);
 
 `TypeRegistry::register()` replaces an already registered type without error. The registry can also be constructed with a Symfony `ServiceProviderInterface` to lazy-load type instances from a container. The static `Type::addType()`, `Type::overrideType()` and `Type::registerType()` methods have been removed in 3.0.
 
-`convertToDatabaseValue()` is never called for `NULL` values, and `UnitOfWork` never passes unchanged values to it. You can also register a type keyed by a value-object's FQCN, letting ODM auto-select it and letting you omit `type` in `#[Field]` entirely.
+`convertToDatabaseValue()` is never called for `NULL` values, and `UnitOfWork` never passes unchanged values to it. Conversion is directional: `convertToPHPValue()` always receives a database value and `convertToDatabaseValue()` always receives a PHP value, including for identifier types. You can also register a type keyed by a value-object's FQCN, letting ODM auto-select it and letting you omit `type` in `#[Field]` entirely.
 
 ## 5. Inheritance
 

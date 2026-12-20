@@ -1062,8 +1062,9 @@ final class UnitOfWork implements PropertyChangedListener
 
             if ($class->generatorType !== ClassMetadata::GENERATOR_TYPE_NONE && $idValue === null && $class->idGenerator !== null) {
                 $idValue = $class->idGenerator->generate($this->dm, $document);
-                $idValue = $class->getPHPIdentifierValue($class->getDatabaseIdentifierValue($idValue));
-                $class->setIdentifierValue($document, $idValue);
+                // setIdentifierValue() converts the database value to its PHP representation
+                $class->setIdentifierValue($document, $class->getDatabaseIdentifierValue($idValue));
+                $idValue = $class->getIdentifierValue($document);
             }
 
             $objectState->identifier = $idValue;
@@ -1748,7 +1749,8 @@ final class UnitOfWork implements PropertyChangedListener
 
             // Try to fetch document from the database
             if (! $class->isEmbeddedDocument && $id !== null) {
-                $managedCopy = $this->dm->find($class->name, $id);
+                // find() expects the identifier in its PHP representation
+                $managedCopy = $this->dm->find($class->name, $class->getPHPIdentifierValue($id));
 
                 // Managed copy may be removed in which case we can't merge
                 if ($managedCopy && $this->getDocumentState($managedCopy) === self::STATE_REMOVED) {
@@ -1820,13 +1822,15 @@ final class UnitOfWork implements PropertyChangedListener
                                     $this->documentRegistry->removeFromIdentityMap($this->dm->getClassMetadata($current::class), $current);
                                 }
 
+                                // find() and getProxy() expect the identifier in its PHP representation
+                                $relatedPhpId = $targetClass->getPHPIdentifierValue($relatedId);
                                 if ($targetClass->subClasses) {
-                                    $other = $this->dm->find($targetClass->name, $relatedId);
+                                    $other = $this->dm->find($targetClass->name, $relatedPhpId);
                                 } else {
                                     $other = $this
                                         ->dm
                                         ->getProxyFactory()
-                                        ->getProxy($targetClass, $relatedId);
+                                        ->getProxy($targetClass, $relatedPhpId);
                                     $this->registerManaged($other, $relatedId, [$targetClass->identifier => $relatedId]);
                                 }
                             }
@@ -2575,8 +2579,10 @@ final class UnitOfWork implements PropertyChangedListener
         $serializedId    = null;
         $id              = null;
         if (! $class->isQueryResultDocument) {
-            $id              = $class->getDatabaseIdentifierValue($data['_id']);
-            $serializedId    = serialize($id);
+            // The identity map is keyed by the database representation of the identifier,
+            // derived from the PHP value like DocumentRegistry::track() does
+            $id              = $class->getPHPIdentifierValue($data['_id']);
+            $serializedId    = serialize($class->getDatabaseIdentifierValue($id));
             $isManagedObject = isset($this->documentRegistry->getIdentityMap()[$class->name][$serializedId]);
         }
 
@@ -2605,7 +2611,7 @@ final class UnitOfWork implements PropertyChangedListener
             }
 
             if (! $class->isQueryResultDocument) {
-                $this->registerManaged($document, $id, $data);
+                $this->registerManaged($document, $data['_id'], $data);
             }
 
             $data = $this->hydratorFactory->hydrate($document, $data, $hints);
@@ -2710,16 +2716,12 @@ final class UnitOfWork implements PropertyChangedListener
     /**
      * Registers a document as managed.
      *
-     * TODO: This method assumes that $id is a valid PHP identifier for the
-     * document class. If the class expects its database identifier to be an
-     * ObjectId, and an incompatible $id is registered (e.g. an integer), the
-     * document identifiers map will become inconsistent with the identity map.
-     * In the future, we may want to round-trip $id through a PHP and database
-     * conversion and throw an exception if it's inconsistent.
+     * The identifier is expected in its database representation and is
+     * converted to its PHP representation before being set on the document.
      *
      * @internal
      *
-     * @param mixed                $id   The identifier values.
+     * @param mixed                $id   The database identifier value.
      * @param array<string, mixed> $data
      */
     public function registerManaged(object $document, mixed $id, array $data): void
@@ -2727,7 +2729,7 @@ final class UnitOfWork implements PropertyChangedListener
         $class = $this->dm->getClassMetadata($document::class);
 
         if ($class->identifier && $id !== null) {
-            $class->setIdentifierValue($document, $class->getPHPIdentifierValue($id));
+            $class->setIdentifierValue($document, $id);
         }
 
         if (! $this->documentRegistry->track($class, $document, PersistenceState::Managed, $data)) {
