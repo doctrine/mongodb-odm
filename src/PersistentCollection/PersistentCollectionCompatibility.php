@@ -172,6 +172,8 @@ if (! defined(Criteria::class . '::ASC')) {
          */
         public function findFirst(Closure $p): mixed
         {
+            $this->initialize();
+
             return $this->coll->findFirst($p);
         }
 
@@ -186,6 +188,8 @@ if (! defined(Criteria::class . '::ASC')) {
          */
         public function reduce(Closure $func, mixed $initial = null): mixed
         {
+            $this->initialize();
+
             return $this->coll->reduce($func, $initial);
         }
 
@@ -447,6 +451,8 @@ if (! defined(Criteria::class . '::ASC')) {
          */
         public function findFirst(Closure $p)
         {
+            $this->initialize();
+
             return $this->coll->findFirst($p);
         }
 
@@ -461,6 +467,8 @@ if (! defined(Criteria::class . '::ASC')) {
          */
         public function reduce(Closure $func, $initial = null)
         {
+            $this->initialize();
+
             return $this->coll->reduce($func, $initial);
         }
 
