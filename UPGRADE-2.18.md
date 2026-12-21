@@ -5,6 +5,12 @@
 The library now requires PHP 8.2. Recent versions of `ext-mongodb` require PHP
 8.2, so PHP 8.1 can no longer be supported.
 
+## Lazy collection reads
+
+`PersistentCollection::findFirst()` and `PersistentCollection::reduce()` now
+initialize the collection before invoking the callback. Like `filter()`, these
+methods may load documents from the database on first use.
+
 ## Removed previously internal, deprecated `UnitOfWork` methods
 
 The following methods, previously marked `@internal` have been removed from
