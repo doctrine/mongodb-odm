@@ -12,6 +12,7 @@ use MongoDB\BSON\UTCDateTime;
 use RuntimeException;
 
 use function gettype;
+use function is_array;
 use function sprintf;
 
 class DateTimeWithTimezoneType extends Type
@@ -19,9 +20,13 @@ class DateTimeWithTimezoneType extends Type
     // This trait provides default closureToPHP used during data hydration
     use ClosureToPHP;
 
-    /** @param array{utc: UTCDateTime, tz: string} $value */
+    /** @param array{utc: UTCDateTime, tz: string}|DateTimeImmutable $value */
     public function convertToPHPValue($value): DateTimeImmutable
     {
+        if ($value instanceof DateTimeImmutable) {
+            return $value;
+        }
+
         if (! isset($value['utc'], $value['tz'])) {
             throw new RuntimeException('Database value cannot be converted to date with timezone. Expected array with "utc" and "tz" keys.');
         }
@@ -37,6 +42,10 @@ class DateTimeWithTimezoneType extends Type
     /** @return array{utc: UTCDateTime, tz: string} */
     public function convertToDatabaseValue($value): array
     {
+        if (is_array($value) && isset($value['utc'], $value['tz'])) {
+            return $value;
+        }
+
         if (! $value instanceof DateTimeImmutable) {
             throw new RuntimeException(
                 sprintf(
