@@ -16,6 +16,8 @@ interface ProxyFactory
      * Gets a reference proxy instance for the entity of the given type and identified by
      * the given identifier.
      *
+     * The identifier is expected in its PHP representation.
+     *
      * @phpstan-param ClassMetadata<T> $metadata
      *
      * @return T

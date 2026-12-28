@@ -228,13 +228,15 @@ final readonly class ReferencePrimer
                 continue;
             }
 
+            // tryGetById() and the primer expect the identifier in its PHP representation
+            $id = $class->getPHPIdentifierValue($id);
+
             $document = $this->dm->getDocumentRegistry()->tryGetById($id, $class);
 
             if ($document && ! $this->uow->isUninitializedObject($document)) {
                 continue;
             }
 
-            $id                                     = $class->getPHPIdentifierValue($id);
             $groupedIds[$className][serialize($id)] = $id;
         }
     }

@@ -23,6 +23,25 @@ generator to generate string UUIDs. For more efficient storage of UUIDs, use the
 `Doctrine\ODM\MongoDB\Types\BinaryUuidType` type in combination with the
 `Doctrine\ODM\MongoDB\Id\SymfonyUuidGenerator` generator.
 
+## Custom identifier types
+
+The ODM no longer converts identifiers twice, so `Type::convertToPHPValue()` of
+an identifier type always receives the database representation. Previously,
+`DocumentManager::getReference()`, `DocumentManager::getPartialReference()` and
+persistence with a generated identifier called `convertToPHPValue()` with an
+already-converted PHP value, which failed for types that do not accept it. Consequently:
+
+- `DocumentManager::getReference()` and `DocumentManager::getPartialReference()`
+  expect the identifier in its PHP representation, like `find()`. A database
+  value passed by mistake is now converted with
+  `Type::convertToDatabaseValue()` first, which may throw for invalid values.
+- `UnitOfWork::registerManaged()` (internal) expects the identifier in its
+  database representation and forwards it to
+  `ClassMetadata::setIdentifierValue()` unchanged, which converts it once.
+- The value returned by an identifier generator is converted with
+  `Type::convertToDatabaseValue()`, which must therefore accept the output of
+  the generator configured for the class.
+
 ## Strong typing
 
 Native type hints have been introduced throughout the codebase. As a result, several

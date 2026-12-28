@@ -73,6 +73,13 @@ Restrictions to keep in mind:
 -
    The ``UnitOfWork`` never passes values to the database convert
    method that did not change in the request.
+-
+   ``convertToPHPValue()`` always receives a database value and
+   ``convertToDatabaseValue()`` always receives a PHP value. This also applies
+   to identifier types: identifiers given to ``find()``, ``getReference()`` and
+   ``getPartialReference()`` are in their PHP representation, generated
+   identifiers are converted with ``convertToDatabaseValue()`` before being
+   stored, and hydrators convert every field value coming from the database.
 
 When you have implemented the type you still need to let Doctrine
 know about it. You can create a ``TypeRegistry`` and inject it into the
