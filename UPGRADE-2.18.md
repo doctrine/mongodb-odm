@@ -5,6 +5,12 @@
 The library now requires PHP 8.2. Recent versions of `ext-mongodb` require PHP
 8.2, so PHP 8.1 can no longer be supported.
 
+## Lazy collection reads
+
+`PersistentCollection::findFirst()` and `PersistentCollection::reduce()` now
+initialize the collection before invoking the callback. Like `filter()`, these
+methods may load documents from the database on first use.
+
 ## Removed previously internal, deprecated `UnitOfWork` methods
 
 The following methods, previously marked `@internal` have been removed from
@@ -131,18 +137,6 @@ $registry = new TypeRegistry($serviceProvider);
 ```
 
 To access the type of a mapped field, use the `ClassMetadata::getFieldType()` method.
-
-## Value objects are compared through their database representation
-
-When the old and new values of a mapped field are both objects, the ODM now
-compares their database representation, obtained with the field type's
-`convertToDatabaseValue()` method. A value object replaced by an equal one no
-longer triggers an update. This also covers `date` and `date_immutable` fields,
-previously compared by a hard-coded check for the `date` type only.
-
-Custom types need no interface: they take part as soon as they convert values to
-a comparable database representation. Types that cannot be compared keep the
-previous behavior and the field is considered changed.
 
 ## Identity map identifier collisions are deprecated
 

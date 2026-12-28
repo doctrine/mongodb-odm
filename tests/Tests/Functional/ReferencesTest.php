@@ -261,6 +261,39 @@ class ReferencesTest extends BaseTestCase
         self::assertCount(1, $groups);
     }
 
+    public function testFindFirstInitializesTheCollection(): void
+    {
+        $groups = $this->loadUninitializedGroups();
+        $match  = $groups->findFirst(static fn (int $key, Group $group): bool => $group->getName() === 'Editors');
+
+        self::assertSame('Editors', $match?->getName());
+    }
+
+    public function testReduceInitializesTheCollection(): void
+    {
+        $groups = $this->loadUninitializedGroups();
+        $names  = $groups->reduce(static fn (string $names, Group $group): string => $names . $group->getName(), '');
+
+        self::assertSame('AuthorsEditors', $names);
+    }
+
+    /** @return PersistentCollectionInterface<int, Group> */
+    private function loadUninitializedGroups(): PersistentCollectionInterface
+    {
+        $user = new User();
+        $user->addGroup(new Group('Authors'));
+        $user->addGroup(new Group('Editors'));
+        $this->dm->persist($user);
+        $this->dm->flush();
+        $this->dm->clear();
+
+        $groups = $this->dm->find(User::class, $user->getId())->getGroups();
+        self::assertInstanceOf(PersistentCollectionInterface::class, $groups);
+        self::assertFalse($groups->isInitialized());
+
+        return $groups;
+    }
+
     public function testFlushInitializesEmptyPersistentCollection(): void
     {
         $user = new User();

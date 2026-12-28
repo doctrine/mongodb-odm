@@ -745,6 +745,8 @@ trait PersistentCollectionTrait
      */
     public function findFirst(Closure $p): ?object
     {
+        $this->initialize();
+
         return $this->coll->findFirst($p);
     }
 
@@ -759,6 +761,8 @@ trait PersistentCollectionTrait
      */
     public function reduce(Closure $func, mixed $initial = null): mixed
     {
+        $this->initialize();
+
         return $this->coll->reduce($func, $initial);
     }
 
