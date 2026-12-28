@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Doctrine\ODM\MongoDB\Tests\Functional;
 
 use Doctrine\ODM\MongoDB\DocumentNotFoundException;
-use Doctrine\ODM\MongoDB\Mapping\Annotations as ODM;
+use Doctrine\ODM\MongoDB\Mapping\Attribute as ODM;
 use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
 use Doctrine\ODM\MongoDB\Types\Type;
 use MongoDB\BSON\Binary;
@@ -16,18 +16,6 @@ use function assert;
 
 class ReadOnlyObjectIdentifierReferenceTest extends BaseTestCase
 {
-    public function setUp(): void
-    {
-        parent::setUp();
-
-        $configuration = $this->dm->getConfiguration();
-        if ($configuration->isNativeLazyObjectEnabled() || $configuration->isLazyGhostObjectEnabled()) {
-            return;
-        }
-
-        self::markTestSkipped('Read-only properties are not supported by the legacy Proxy Manager.');
-    }
-
     public function testReadonlyObjectIdentifierReferencedFromEmbeddedDocument(): void
     {
         $uuid = new UuidV4();

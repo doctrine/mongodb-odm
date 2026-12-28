@@ -71,7 +71,7 @@ class Search extends Stage implements SupportsAllSearchOperators
     /** @var array<string, -1|1|SortMeta> */
     private array $sort = [];
 
-    public function __construct(Builder $builder, private DocumentPersister $persister)
+    public function __construct(Builder $builder, private readonly DocumentPersister $persister)
     {
         parent::__construct($builder);
     }
@@ -178,7 +178,7 @@ class Search extends Stage implements SupportsAllSearchOperators
      * @phpstan-param SortShape|string                                       $fieldName
      * @phpstan-param -1|1|SortMeta|SortDirectionKeywords|SortDirection|null $order
      */
-    public function sort($fieldName, $order = null): static
+    public function sort(array|string $fieldName, int|string|array|SortDirection|null $order = null): static
     {
         $allowedMetaSort = ['searchScore'];
 

@@ -7,7 +7,7 @@ namespace Doctrine\ODM\MongoDB\Tests\Query;
 use DateTime;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\ODM\MongoDB\Iterator\UnrewindableIterator;
-use Doctrine\ODM\MongoDB\Mapping\Annotations as ODM;
+use Doctrine\ODM\MongoDB\Mapping\Attribute as ODM;
 use Doctrine\ODM\MongoDB\Mapping\MappingException;
 use Doctrine\ODM\MongoDB\Query\Builder;
 use Doctrine\ODM\MongoDB\Query\Expr;
@@ -31,13 +31,6 @@ use SortDirection;
 
 class BuilderTest extends BaseTestCase
 {
-    public function testPrimeRequiresBooleanOrCallable(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->dm->createQueryBuilder(User::class)
-            ->field('groups')->prime(1);
-    }
-
     public function testReferencesGoesThroughDiscriminatorMap(): void
     {
         $f = new Feature('Smarter references');
@@ -897,8 +890,7 @@ class BuilderTest extends BaseTestCase
         return new Builder($this->dm, User::class);
     }
 
-    /** @return MockObject&Expr */
-    private function getMockExpr()
+    private function getMockExpr(): Expr&MockObject
     {
         return $this->createMock(Expr::class);
     }

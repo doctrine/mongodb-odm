@@ -83,7 +83,7 @@ class SetWindowFieldsTest extends UnitTestCase
      */
     #[DataProvider('provideGroupAccumulatorExpressionOperators')]
     #[DataProvider('provideWindowExpressionOperators')]
-    public function testOperators(array $expected, string $operator, $args): void
+    public function testOperators(array $expected, string $operator, array|callable $args): void
     {
         $args = $this->resolveArgs($args);
 

@@ -16,19 +16,6 @@ jobs:
           - "8.4"
         symfony-version:
           - ""
-        proxy:
-          - "native"
-        include:
-          # Test with LazyGhostObject
-          - php-version: "8.2"
-            symfony-version: ""
-            proxy: "lazy-ghost"
-            os: "ubuntu-latest"
-          # Test with ProxyManager
-          - php-version: "8.2"
-            symfony-version: "^6.4"
-            proxy: "proxy-manager"
-            os: "ubuntu-latest"
 
     services:
       mongodb-atlas-local:
@@ -77,7 +64,7 @@ jobs:
         run: composer remove --no-update --dev phpbench/phpbench
 
       - name: "Install dependencies with Composer"
-        uses: "ramsey/composer-install@v4"
+        uses: "ramsey/composer-install@v3"
         with:
           dependency-versions: "highest"
           composer-options: "--prefer-dist"
@@ -89,8 +76,6 @@ jobs:
         env:
           XDEBUG_MODE: "coverage"
           DOCTRINE_MONGODB_SERVER: "mongodb://127.0.0.1:27017/?directConnection=true"
-          USE_LAZY_GHOST_OBJECT: ${{ matrix.proxy == 'lazy-ghost' && '1' || '0' }}
-          USE_NATIVE_LAZY_OBJECT: ${{ matrix.proxy == 'native' && '1' || '0' }}
 
       - name: "Upload coverage report"
         uses: codecov/codecov-action@v7

@@ -20,9 +20,8 @@ jobs:
         topology:
           - "server"
         php-version:
-          - "8.2"
           - "8.4"
-          - "8.6"
+          - "8.5"
         mongodb-version:
           - "8.0"
           - "7.0"
@@ -32,91 +31,44 @@ jobs:
         dependencies:
           - "highest"
         symfony-version:
-          - "^7.4"
-        proxy:
-          - "lazy-ghost"
+          - "7.4.*"
         include:
           # Test against lowest dependencies
-          - topology: "server"
-            php-version: "8.2"
+          - dependencies: "lowest"
+            php-version: "8.4"
             mongodb-version: "6.0"
-            driver-version: "1.21.0"
-            dependencies: "lowest"
+            driver-version: "2.5.0"
+            topology: "server"
             symfony-version: ""
-            proxy: "lazy-ghost"
           # Test with Symfony 6.4
           - topology: "server"
-            php-version: "8.2"
+            php-version: "8.4"
             mongodb-version: "6.0"
             driver-version: "stable"
             dependencies: "highest"
-            symfony-version: "^6.4"
-            proxy: "lazy-ghost"
+            symfony-version: "6.4.*"
           # Test with a 6.0 replica set
           - topology: "replica_set"
-            php-version: "8.2"
+            php-version: "8.4"
             mongodb-version: "6.0"
             driver-version: "stable"
             dependencies: "highest"
             symfony-version: ""
-            proxy: "lazy-ghost"
           # Test with a 8.0 replica set
           - topology: "replica_set"
-            php-version: "8.2"
-            mongodb-version: "8.0"
-            driver-version: "stable"
-            dependencies: "highest"
-            symfony-version: ""
-            proxy: "lazy-ghost"
-          # Test with ProxyManager
-          - topology: "server"
-            php-version: "8.2"
-            mongodb-version: "6.0"
-            driver-version: "stable"
-            dependencies: "highest"
-            symfony-version: ""
-            proxy: "proxy-manager"
-          # Test with Native Lazy Objects
-          - topology: "server"
             php-version: "8.4"
             mongodb-version: "8.0"
             driver-version: "stable"
             dependencies: "highest"
             symfony-version: ""
-            proxy: "native"
-          # Test with extension 1.21
-          - topology: "server"
-            php-version: "8.2"
-            mongodb-version: "8.0"
-            driver-version: "1.21.0"
-            dependencies: "highest"
-            symfony-version: ""
-            proxy: "lazy-ghost"
-          # Test with Symfony 8
-          - topology: "server"
-            php-version: "8.4"
-            mongodb-version: "8.0"
-            driver-version: "stable"
-            dependencies: "highest"
-            symfony-version: ""
-            proxy: "native"
-          # Test removing optional dependencies
-          - topology: "server"
-            php-version: "8.4"
-            mongodb-version: "8.0"
-            driver-version: "stable"
-            dependencies: "highest"
-            symfony-version: ""
-            proxy: "native"
-            remove-optional-dependencies: true
           # Test with a sharded cluster
-          - topology: "sharded_cluster"
-            php-version: "8.2"
-            mongodb-version: "6.0"
-            driver-version: "stable"
-            dependencies: "highest"
-            symfony-version: ""
-            proxy: "lazy-ghost"
+          # Currently disabled due to a bug where MongoDB reports "sharding status unknown"
+#          - topology: "sharded_cluster"
+#            php-version: "8.4"
+#            mongodb-version: "6.0"
+#            driver-version: "stable"
+#            dependencies: "highest"
+#            symfony-version: ""
 
     steps:
       - name: "Checkout"
@@ -158,12 +110,11 @@ jobs:
       - name: "Remove optional dependencies"
         if: "${{ matrix.remove-optional-dependencies }}"
         run: |
-          composer remove --no-update friendsofphp/proxy-manager-lts symfony/var-exporter
           composer remove --no-update --dev symfony/cache doctrine/orm doctrine/annotations
           composer remove --no-update --dev doctrine/coding-standard phpstan/phpstan phpstan/phpstan-deprecation-rule phpstan/phpstan-phpunit
 
       - name: "Install dependencies with Composer"
-        uses: "ramsey/composer-install@v4"
+        uses: "ramsey/composer-install@v3"
         with:
           dependency-versions: "${{ matrix.dependencies }}"
           composer-options: "--prefer-dist"
@@ -186,8 +137,6 @@ jobs:
         env:
           XDEBUG_MODE: "coverage"
           DOCTRINE_MONGODB_SERVER: ${{ steps.setup-mongodb.outputs.cluster-uri }}
-          USE_LAZY_GHOST_OBJECT: ${{ matrix.proxy == 'lazy-ghost' && '1' || '0' }}
-          USE_NATIVE_LAZY_OBJECT: ${{ matrix.proxy == 'native' && '1' || '0' }}
           CRYPT_SHARED_LIB_PATH: ${{ steps.setup-mongodb.outputs.crypt-shared-lib-path }}
 
       - name: "Upload coverage report"

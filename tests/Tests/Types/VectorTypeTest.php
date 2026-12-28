@@ -16,7 +16,7 @@ use PHPUnit\Framework\TestCase;
 
 use function get_debug_type;
 
-#[RequiresPhpExtension('mongodb', '>= 2.2')]
+#[RequiresPhpExtension('mongodb', '>= 2.2.0')]
 class VectorTypeTest extends TestCase
 {
     public function getType(string $typeName): AbstractVectorType
@@ -31,15 +31,6 @@ class VectorTypeTest extends TestCase
     public function testConvertToDatabaseValue(string $name, mixed $value, mixed $expectedValue): void
     {
         $this->assertSameTypeAndValue($expectedValue, $this->getType($name)->convertToDatabaseValue($value));
-    }
-
-    #[DataProvider('providePhpVectors')]
-    public function testClosureToDatabase(string $name, mixed $value, mixed $expectedValue): void
-    {
-        $return = $this;
-        eval($this->getType($name)->closureToMongo());
-
-        $this->assertSameTypeAndValue($expectedValue, $return);
     }
 
     /** @return iterable<array{0: Type::VECTOR_*, 1: mixed, 2: mixed}> */
@@ -115,16 +106,6 @@ class VectorTypeTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage($message);
         $type->convertToDatabaseValue($value);
-    }
-
-    #[DataProvider('provideDatabaseValueException')]
-    public function testClosureToPHPValueException(mixed $value, string $message): void
-    {
-        $type = $this->getType(Type::VECTOR_FLOAT32);
-
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage($message);
-        eval($type->closureToMongo());
     }
 
     /** @return iterable<array{0: mixed, 1: string}> */

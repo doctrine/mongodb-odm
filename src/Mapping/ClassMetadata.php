@@ -17,28 +17,21 @@ use Doctrine\ODM\MongoDB\Mapping\Attribute\TimeSeries;
 use Doctrine\ODM\MongoDB\Mapping\PropertyAccessors\EnumPropertyAccessor;
 use Doctrine\ODM\MongoDB\Mapping\PropertyAccessors\PropertyAccessor;
 use Doctrine\ODM\MongoDB\Mapping\PropertyAccessors\PropertyAccessorFactory;
-use Doctrine\ODM\MongoDB\Proxy\InternalProxy;
 use Doctrine\ODM\MongoDB\Types\Incrementable;
 use Doctrine\ODM\MongoDB\Types\InvalidTypeException;
 use Doctrine\ODM\MongoDB\Types\Type;
 use Doctrine\ODM\MongoDB\Types\TypeProvider;
-use Doctrine\ODM\MongoDB\Types\TypeRegistry;
 use Doctrine\ODM\MongoDB\Types\Versionable;
 use Doctrine\ODM\MongoDB\Utility\CollectionHelper;
 use Doctrine\Persistence\Mapping\ClassMetadata as BaseClassMetadata;
-use Doctrine\Persistence\Mapping\ReflectionService;
-use Doctrine\Persistence\Mapping\RuntimeReflectionService;
 use InvalidArgumentException;
 use LogicException;
 use MongoDB\BSON\Decimal128;
 use MongoDB\BSON\Int64;
 use MongoDB\BSON\UTCDateTime;
-use ProxyManager\Proxy\GhostObjectInterface;
 use ReflectionClass;
 use ReflectionEnum;
-use ReflectionMethod;
 use ReflectionNamedType;
-use ReflectionProperty;
 use Symfony\Component\Uid\UuidV1;
 use Symfony\Component\Uid\UuidV4;
 use Symfony\Component\Uid\UuidV7;
@@ -49,6 +42,7 @@ use function array_key_exists;
 use function array_keys;
 use function array_map;
 use function array_pop;
+use function assert;
 use function class_exists;
 use function constant;
 use function count;
@@ -63,9 +57,6 @@ use function ltrim;
 use function sprintf;
 use function strtolower;
 use function strtoupper;
-use function trigger_deprecation;
-
-use const PHP_VERSION_ID;
 
 /**
  * A <tt>ClassMetadata</tt> instance holds all the object-document mapping metadata
@@ -292,11 +283,10 @@ use const PHP_VERSION_ID;
  *      keys?: ShardKeys,
  *      options?: ShardOptions
  * }
- * @final
  * @template-covariant T of object
  * @template-implements BaseClassMetadata<T>
  */
-/* final */ class ClassMetadata implements BaseClassMetadata
+final class ClassMetadata implements BaseClassMetadata
 {
     /* The Id generator types. */
     /**
@@ -309,13 +299,6 @@ use const PHP_VERSION_ID;
      * Offers full portability.
      */
     public const GENERATOR_TYPE_INCREMENT = 2;
-
-    /**
-     * UUID means Doctrine will generate a uuid for us.
-     *
-     * @deprecated without replacement. Use a custom generator or switch to binary UUIDs.
-     */
-    public const GENERATOR_TYPE_UUID = 3;
 
     /**
      * ALNUM means Doctrine will generate Alpha-numeric string identifiers, using the INCREMENT
@@ -431,14 +414,6 @@ use const PHP_VERSION_ID;
     public const INHERITANCE_TYPE_SINGLE_COLLECTION = 2;
 
     /**
-     * COLLECTION_PER_CLASS means the class will be persisted according to the rules
-     * of <tt>Concrete Collection Inheritance</tt>.
-     *
-     * @deprecated since 2.17 with no replacement. Each class is already mapped to its own collection.
-     */
-    public const INHERITANCE_TYPE_COLLECTION_PER_CLASS = 3;
-
-    /**
      * DEFERRED_IMPLICIT means that changes of entities are calculated at commit-time
      * by doing a property-by-property comparison with the original data. This will
      * be done for all entities that are in MANAGED state at commit-time.
@@ -453,15 +428,6 @@ use const PHP_VERSION_ID;
      * be done only for entities that were explicitly saved (through persist() or a cascade).
      */
     public const CHANGETRACKING_DEFERRED_EXPLICIT = 2;
-
-    /**
-     * NOTIFY means that Doctrine relies on the entities sending out notifications
-     * when their properties change. Such entity classes must implement
-     * the <tt>NotifyPropertyChanged</tt> interface.
-     *
-     * @deprecated
-     */
-    public const CHANGETRACKING_NOTIFY = 3;
 
     /**
      * SET means that fields will be written to the database using a $set operator
@@ -499,98 +465,80 @@ use const PHP_VERSION_ID;
     private const ALLOWED_GRIDFS_FIELDS = ['_id', 'chunkSize', 'filename', 'length', 'metadata', 'uploadDate'];
 
     /**
-     * READ-ONLY: The name of the mongo database the document is mapped to.
-     *
-     * @var string|null
+     * The name of the mongo database the document is mapped to.
      */
-    public $db;
+    public private(set) ?string $db = null;
 
     /**
-     * READ-ONLY: The name of the mongo collection the document is mapped to.
-     *
-     * @var string
+     * The name of the mongo collection the document is mapped to.
      */
-    public $collection;
+    public private(set) ?string $collection = null;
 
     /**
-     * READ-ONLY: The name of the GridFS bucket the document is mapped to.
-     *
-     * @var string
+     * The name of the GridFS bucket the document is mapped to.
      */
-    public $bucketName = 'fs';
+    public private(set) string $bucketName = 'fs';
 
     /**
-     * READ-ONLY: If the collection should be a fixed size.
-     *
-     * @var bool
+     * If the collection should be a fixed size.
      */
-    public $collectionCapped = false;
+    public private(set) bool $collectionCapped = false;
 
     /**
-     * READ-ONLY: If the collection is fixed size, its size in bytes.
-     *
-     * @var int|null
+     * If the collection is fixed size, its size in bytes.
      */
-    public $collectionSize;
+    public private(set) ?int $collectionSize = null;
 
     /**
-     * READ-ONLY: If the collection is fixed size, the maximum number of elements to store in the collection.
-     *
-     * @var int|null
+     * If the collection is fixed size, the maximum number of elements to store in the collection.
      */
-    public $collectionMax;
+    public private(set) ?int $collectionMax = null;
 
     /**
-     * READ-ONLY Describes how MongoDB clients route read operations to the members of a replica set.
-     *
-     * @var string|null
+     * Describes how MongoDB clients route read operations to the members of a replica set.
      */
-    public $readPreference;
+    public private(set) ?string $readPreference = null;
 
     /**
-     * READ-ONLY Associated with readPreference Allows to specify criteria so that your application can target read
+     * Associated with readPreference Allows to specify criteria so that your application can target read
      * operations to specific members, based on custom parameters.
      *
      * @var array<array<string, string>>
      */
-    public $readPreferenceTags = [];
+    public private(set) array $readPreferenceTags = [];
 
     /**
-     * READ-ONLY: Describes the level of acknowledgement requested from MongoDB for write operations.
-     *
-     * @var string|int|null
+     * Describes the level of acknowledgement requested from MongoDB for write operations.
      */
-    public $writeConcern;
+    public private(set) string|int|null $writeConcern = null;
 
     /**
-     * READ-ONLY: The field name of the document identifier.
-     *
-     * @var string|null
+     * The field name of the document identifier.
      */
-    public $identifier;
+    public private(set) ?string $identifier = null;
 
     /**
-     * READ-ONLY: The array of indexes for the document collection.
+     * The array of indexes for the document collection.
      *
      * @var array<array<string, mixed>>
      * @phpstan-var array<IndexMapping>
      */
-    public $indexes = [];
+    public private(set) array $indexes = [];
 
     /**
-     * READ-ONLY: The array of search indexes for the document collection.
+     * The array of search indexes for the document collection.
      *
      * @var list<SearchIndexMapping>
      */
-    public $searchIndexes = [];
+    public private(set) array $searchIndexes = [];
 
     /**
-     * READ-ONLY: Keys and options describing shard key. Only for sharded collections.
+     * Keys and options describing shard key. Only for sharded collections.
      *
      * @var array<string, array>
      * @phpstan-var ShardKey
      */
-    public $shardKey = [];
+    public private(set) array $shardKey = [];
 
     /**
      * Allows users to specify a validation schema for the collection.
@@ -610,20 +558,20 @@ use const PHP_VERSION_ID;
     private string $validationLevel = self::SCHEMA_VALIDATION_LEVEL_STRICT;
 
     /**
-     * READ-ONLY: The name of the document class.
+     * The name of the document class.
      *
-     * @var class-string<T>
+     * @var class-string<T>|null
      */
-    public $name;
+    public private(set) ?string $name = null;
 
     /**
-     * READ-ONLY: The name of the document class that is at the root of the mapped document inheritance
+     * The name of the document class that is at the root of the mapped document inheritance
      * hierarchy. If the document is not part of a mapped inheritance hierarchy this is the same
      * as {@link $documentName}.
      *
-     * @var class-string
+     * @var class-string|null
      */
-    public $rootDocumentName;
+    public private(set) ?string $rootDocumentName = null;
 
     /**
      * The name of the custom repository class used for the document class.
@@ -631,64 +579,49 @@ use const PHP_VERSION_ID;
      *
      * @var class-string|null
      */
-    public $customRepositoryClassName;
+    public private(set) ?string $customRepositoryClassName = null;
 
     /**
-     * READ-ONLY: The names of the parent classes (ancestors).
+     * The names of the parent classes (ancestors).
      *
      * @var list<class-string>
      */
-    public $parentClasses = [];
+    public private(set) array $parentClasses = [];
 
     /**
-     * READ-ONLY: The names of all subclasses (descendants).
+     * The names of all subclasses (descendants).
      *
      * @var list<class-string>
      */
-    public $subClasses = [];
-
-    /**
-     * The ReflectionProperty instances of the mapped class.
-     *
-     * @deprecated Since 2.13, use $propertyAccessors instead.
-     *
-     * @var LegacyReflectionFields|array<ReflectionProperty>
-     */
-    public $reflFields = [];
+    public private(set) array $subClasses = [];
 
     /** @var array<string, PropertyAccessors\PropertyAccessor> */
-    public array $propertyAccessors = [];
+    public private(set) array $propertyAccessors = [];
 
     /**
-     * READ-ONLY: The inheritance mapping type used by the class.
-     *
-     * @var int
+     * The inheritance mapping type used by the class.
      */
-    public $inheritanceType = self::INHERITANCE_TYPE_NONE;
+    public private(set) int $inheritanceType = self::INHERITANCE_TYPE_NONE;
 
     /**
-     * READ-ONLY: The Id generator type used by the class.
-     *
-     * @var int
+     * The Id generator type used by the class.
      */
-    public $generatorType = self::GENERATOR_TYPE_AUTO;
+    public private(set) int $generatorType = self::GENERATOR_TYPE_AUTO;
 
     /**
-     * READ-ONLY: The Id generator options.
+     * The Id generator options.
      *
      * @var array<string, mixed>
      */
-    public $generatorOptions = [];
+    public private(set) array $generatorOptions = [];
 
     /**
-     * READ-ONLY: The ID generator used for generating IDs for this class.
-     *
-     * @var IdGenerator|null
+     * The ID generator used for generating IDs for this class.
      */
-    public $idGenerator;
+    public private(set) ?IdGenerator $idGenerator = null;
 
     /**
-     * READ-ONLY: The field mappings of the class.
+     * The field mappings of the class.
      * Keys are field names and values are mapping definitions.
      *
      * The mapping definition array has the following values:
@@ -703,174 +636,148 @@ use const PHP_VERSION_ID;
      * @var array<string, mixed>
      * @phpstan-var array<string, FieldMapping>
      */
-    public $fieldMappings = [];
+    public private(set) array $fieldMappings = [];
 
     /**
-     * READ-ONLY: The association mappings of the class.
+     * The association mappings of the class.
      * Keys are field names and values are mapping definitions.
      *
      * @var array<string, mixed>
      * @phpstan-var array<string, AssociationFieldMapping>
      */
-    public $associationMappings = [];
+    public private(set) array $associationMappings = [];
 
     /**
-     * READ-ONLY: Array of fields to also load with a given method.
+     * Array of fields to also load with a given method.
      *
      * @var array<string, mixed[]>
      */
-    public $alsoLoadMethods = [];
+    public private(set) array $alsoLoadMethods = [];
 
     /**
-     * READ-ONLY: The registered lifecycle callbacks for documents of this class.
+     * The registered lifecycle callbacks for documents of this class.
      *
      * @var array<string, list<string>>
      */
-    public $lifecycleCallbacks = [];
+    public private(set) array $lifecycleCallbacks = [];
 
     /**
-     * READ-ONLY: The discriminator value of this class.
+     * The discriminator value of this class.
      *
      * <b>This does only apply to the JOINED and SINGLE_COLLECTION inheritance mapping strategies
      * where a discriminator field is used.</b>
      *
      * @see discriminatorField
      *
-     * @var class-string|null
+     * @var class-string|string|int|null
      */
-    public $discriminatorValue;
+    public private(set) string|int|null $discriminatorValue = null;
 
     /**
-     * READ-ONLY: The discriminator map of all mapped classes in the hierarchy.
+     * The discriminator map of all mapped classes in the hierarchy.
      *
      * <b>This does only apply to the SINGLE_COLLECTION inheritance mapping strategy
      * where a discriminator field is used.</b>
      *
      * @see discriminatorField
      *
-     * @var array<string, class-string>
+     * @var array<string|int, class-string>
      */
-    public $discriminatorMap = [];
+    public private(set) array $discriminatorMap = [];
 
     /**
-     * READ-ONLY: The definition of the discriminator field used in SINGLE_COLLECTION
+     * The definition of the discriminator field used in SINGLE_COLLECTION
      * inheritance mapping.
-     *
-     * @var string|null
      */
-    public $discriminatorField;
+    public private(set) ?string $discriminatorField = null;
 
     /**
-     * READ-ONLY: The default value for discriminatorField in case it's not set in the document
+     * The default value for discriminatorField in case it's not set in the document
      *
      * @see discriminatorField
-     *
-     * @var string|null
      */
-    public $defaultDiscriminatorValue;
+    public private(set) string|int|null $defaultDiscriminatorValue = null;
 
     /**
-     * READ-ONLY: Whether this class describes the mapping of a mapped superclass.
-     *
-     * @var bool
+     * Whether this class describes the mapping of a mapped superclass.
      */
-    public $isMappedSuperclass = false;
+    public private(set) bool $isMappedSuperclass = false;
 
     /**
-     * READ-ONLY: Whether this class describes the mapping of a embedded document.
-     *
-     * @var bool
+     * Whether this class describes the mapping of a embedded document.
      */
-    public $isEmbeddedDocument = false;
+    public private(set) bool $isEmbeddedDocument = false;
 
     /**
-     * READ-ONLY: Whether this class describes the mapping of an aggregation result document.
-     *
-     * @var bool
+     * Whether this class describes the mapping of an aggregation result document.
      */
-    public $isQueryResultDocument = false;
+    public private(set) bool $isQueryResultDocument = false;
 
     /**
-     * READ-ONLY: Whether this class describes the mapping of a database view.
+     * Whether this class describes the mapping of a database view.
      */
-    private bool $isView = false;
+    public private(set) bool $isView = false;
 
     /**
-     * READ-ONLY: Whether this class describes the mapping of a gridFS file
-     *
-     * @var bool
+     * Whether this class describes the mapping of a gridFS file
      */
-    public $isFile = false;
+    public private(set) bool $isFile = false;
 
     /**
-     * READ-ONLY: The default chunk size in bytes for the file
-     *
-     * @var int|null
+     * The default chunk size in bytes for the file
      */
-    public $chunkSizeBytes;
+    public private(set) ?int $chunkSizeBytes = null;
 
     /**
-     * READ-ONLY: The policy used for change-tracking on entities of this class.
-     *
-     * @var int
+     * The policy used for change-tracking on entities of this class.
      */
-    public $changeTrackingPolicy = self::CHANGETRACKING_DEFERRED_IMPLICIT;
+    public private(set) int $changeTrackingPolicy = self::CHANGETRACKING_DEFERRED_IMPLICIT;
 
     /**
-     * READ-ONLY: A flag for whether or not instances of this class are to be versioned
+     * A flag for whether or not instances of this class are to be versioned
      * with optimistic locking.
-     *
-     * @var bool $isVersioned
      */
-    public $isVersioned = false;
+    public private(set) bool $isVersioned = false;
 
     /**
-     * READ-ONLY: The name of the field which is used for versioning in optimistic locking (if any).
-     *
-     * @var string|null $versionField
+     * The name of the field which is used for versioning in optimistic locking (if any).
      */
-    public $versionField;
+    public private(set) ?string $versionField = null;
 
     /**
-     * READ-ONLY: A flag for whether or not instances of this class are to allow pessimistic
+     * A flag for whether or not instances of this class are to allow pessimistic
      * locking.
-     *
-     * @var bool $isLockable
      */
-    public $isLockable = false;
+    public private(set) bool $isLockable = false;
 
     /**
-     * READ-ONLY: The name of the field which is used for locking a document.
-     *
-     * @var mixed $lockField
+     * The name of the field which is used for locking a document.
      */
-    public $lockField;
+    public private(set) mixed $lockField = null;
 
     /**
      * The ReflectionClass instance of the mapped class.
      *
      * @var ReflectionClass<T>
      */
-    public $reflClass;
+    public private(set) ReflectionClass $reflClass;
 
     /**
-     * READ_ONLY: A flag for whether or not this document is read-only.
-     *
-     * @var bool
+     * A flag for whether or not this document is read-only.
      */
-    public $isReadOnly;
+    public private(set) bool $isReadOnly = false;
 
     /**
-     * READ-ONLY: A flag for whether or not this document has encrypted fields.
+     * A flag for whether or not this document has encrypted fields.
      */
-    public bool $isEncrypted = false;
+    public private(set) bool $isEncrypted = false;
 
-    /** READ ONLY: stores metadata about the time series collection */
-    public ?TimeSeries $timeSeriesOptions = null;
+    /**
+     * Stores metadata about the time series collection
+     */
+    public private(set) ?TimeSeries $timeSeriesOptions = null;
 
     private InstantiatorInterface $instantiator;
-
-    private ReflectionService $reflectionService;
 
     /** @var class-string|null */
     private ?string $rootClass;
@@ -885,11 +792,9 @@ use const PHP_VERSION_ID;
      */
     public function __construct(string $documentName)
     {
-        $this->name              = $documentName;
-        $this->rootDocumentName  = $documentName;
-        $this->reflectionService = new RuntimeReflectionService();
-        $this->reflClass         = new ReflectionClass($documentName);
-        $this->reflFields        = new LegacyReflectionFields($this, $this->reflectionService);
+        $this->name             = $documentName;
+        $this->rootDocumentName = $documentName;
+        $this->reflClass        = new ReflectionClass($documentName);
         $this->setCollection($this->reflClass->getShortName());
         $this->instantiator = new Instantiator();
     }
@@ -898,12 +803,8 @@ use const PHP_VERSION_ID;
      * Helper method to get reference id of ref* type references
      *
      * @internal
-     *
-     * @param mixed $reference
-     *
-     * @return mixed
      */
-    public static function getReferenceId($reference, string $storeAs)
+    public static function getReferenceId(mixed $reference, string $storeAs): mixed
     {
         return $storeAs === self::REFERENCE_STORE_AS_ID ? $reference : $reference[self::getReferencePrefix($storeAs) . 'id'];
     }
@@ -947,8 +848,7 @@ use const PHP_VERSION_ID;
     private function getTypeProvider(): TypeProvider
     {
         if (! isset($this->typeProvider)) {
-            trigger_deprecation('doctrine/mongodb-odm', '2.18', 'Using ClassMetadata without a TypeProvider is deprecated. Inject the TypeProvider instance from the DocumentManager via $classMetadata->setTypeProvider($configuration->getTypeProvider()).');
-            $this->typeProvider = TypeRegistry::getDeprecatedSharedInstance();
+            throw new LogicException('The TypeProvider is not set. It is injected from the Configuration by ClassMetadataFactory; call setTypeProvider() when creating ClassMetadata manually.');
         }
 
         return $this->typeProvider;
@@ -959,8 +859,7 @@ use const PHP_VERSION_ID;
         return $this->reflClass;
     }
 
-    /** @param string $fieldName */
-    public function isIdentifier($fieldName): bool
+    public function isIdentifier(string $fieldName): bool
     {
         return $this->identifier === $fieldName;
     }
@@ -1007,8 +906,7 @@ use const PHP_VERSION_ID;
         return [$this->identifier];
     }
 
-    /** @param string $fieldName */
-    public function hasField($fieldName): bool
+    public function hasField(string $fieldName): bool
     {
         return isset($this->fieldMappings[$fieldName]);
     }
@@ -1049,16 +947,15 @@ use const PHP_VERSION_ID;
      *
      * @param mixed[]|null $arguments
      *
-     * @throws InvalidArgumentException If document class is not this class or
-     *                                   a Proxy of this class.
+     * @throws InvalidArgumentException If the document class is not this class.
      */
     public function invokeLifecycleCallbacks(string $event, object $document, ?array $arguments = null): void
     {
-        if ($this->isView()) {
+        if ($this->isView) {
             return;
         }
 
-        if (! $document instanceof $this->name) {
+        if ($this->name !== null && ! $document instanceof $this->name) {
             throw new InvalidArgumentException(sprintf('Expected document class "%s"; found: "%s"', $this->name, $document::class));
         }
 
@@ -1127,7 +1024,7 @@ use const PHP_VERSION_ID;
      *
      * @param array<string, mixed>|string $fields Database field name(s)
      */
-    public function registerAlsoLoadMethod(string $method, $fields): void
+    public function registerAlsoLoadMethod(string $method, array|string $fields): void
     {
         $this->alsoLoadMethods[$method] = is_array($fields) ? $fields : [$fields];
     }
@@ -1151,12 +1048,10 @@ use const PHP_VERSION_ID;
      * are only used to discern the hydration class and are not mapped to class
      * properties.
      *
-     * @param array{name?: string, fieldName?: string}|string|null $discriminatorField
-     *
      * @throws MappingException If the discriminator field conflicts with the
      *                          "name" attribute of a mapped field.
      */
-    public function setDiscriminatorField($discriminatorField): void
+    public function setDiscriminatorField(?string $discriminatorField): void
     {
         if ($this->isFile) {
             throw MappingException::discriminatorNotAllowedForGridFS($this->name);
@@ -1166,21 +1061,6 @@ use const PHP_VERSION_ID;
             $this->discriminatorField = null;
 
             return;
-        }
-
-        // Handle array argument with name/fieldName keys for BC
-        if (is_array($discriminatorField)) {
-            trigger_deprecation(
-                'doctrine/mongodb-odm',
-                '2.16',
-                'Passing array to %s() is deprecated, pass string instead.',
-                __FUNCTION__,
-            );
-            if (isset($discriminatorField['name'])) {
-                $discriminatorField = $discriminatorField['name'];
-            } elseif (isset($discriminatorField['fieldName'])) {
-                $discriminatorField = $discriminatorField['fieldName'];
-            }
         }
 
         foreach ($this->fieldMappings as $fieldMapping) {
@@ -1437,13 +1317,13 @@ use const PHP_VERSION_ID;
     }
 
     /** @return array<string, mixed>|object|null */
-    public function getValidator()
+    public function getValidator(): array|object|null
     {
         return $this->validator;
     }
 
     /** @param array<string, mixed>|object|null $validator */
-    public function setValidator($validator): void
+    public function setValidator(array|object|null $validator): void
     {
         $this->validator = $validator;
     }
@@ -1481,16 +1361,13 @@ use const PHP_VERSION_ID;
 
     /**
      * Sets the write concern used by this class.
-     *
-     * @param string|int|null $writeConcern
      */
-    public function setWriteConcern($writeConcern): void
+    public function setWriteConcern(string|int|null $writeConcern): void
     {
         $this->writeConcern = $writeConcern;
     }
 
-    /** @return int|string|null */
-    public function getWriteConcern()
+    public function getWriteConcern(): string|int|null
     {
         return $this->writeConcern;
     }
@@ -1528,29 +1405,6 @@ use const PHP_VERSION_ID;
     }
 
     /**
-     * Whether the change tracking policy of this class is "notify".
-     *
-     * @deprecated This method was deprecated in doctrine/mongodb-odm 2.4. Please use DEFERRED_EXPLICIT tracking
-     * policy and isChangeTrackingDeferredImplicit method to detect it.
-     */
-    public function isChangeTrackingNotify(): bool
-    {
-        return $this->changeTrackingPolicy === self::CHANGETRACKING_NOTIFY;
-    }
-
-    /**
-     * Gets the ReflectionProperties of the mapped class.
-     *
-     * @deprecated Since 2.13, use getPropertyAccessors() instead.
-     *
-     * @return array<ReflectionProperty>|LegacyReflectionFields
-     */
-    public function getReflectionProperties(): array|LegacyReflectionFields
-    {
-        return $this->reflFields;
-    }
-
-    /**
      * Gets the ReflectionProperties of the mapped class.
      *
      * @return PropertyAccessor[] An array of PropertyAccessor instances.
@@ -1558,16 +1412,6 @@ use const PHP_VERSION_ID;
     public function getPropertyAccessors(): array
     {
         return $this->propertyAccessors;
-    }
-
-    /**
-     * Gets a ReflectionProperty for a specific field of the mapped class.
-     *
-     * @deprecated Since 2.13, use getPropertyAccessor() instead.
-     */
-    public function getReflectionProperty(string $name): ReflectionProperty
-    {
-        return $this->reflFields[$name];
     }
 
     public function getPropertyAccessor(string $name): PropertyAccessor|null
@@ -1612,7 +1456,7 @@ use const PHP_VERSION_ID;
      *
      * @throws InvalidArgumentException
      */
-    public function setCollection($name): void
+    public function setCollection(array|string $name): void
     {
         if (is_array($name)) {
             if (! isset($name['name'])) {
@@ -1863,10 +1707,8 @@ use const PHP_VERSION_ID;
 
     /**
      * Checks whether the class has a mapped association (embed or reference) with the given field name.
-     *
-     * @param string $fieldName
      */
-    public function hasAssociation($fieldName): bool
+    public function hasAssociation(string $fieldName): bool
     {
         return $this->hasReference($fieldName) || $this->hasEmbed($fieldName);
     }
@@ -1874,10 +1716,8 @@ use const PHP_VERSION_ID;
     /**
      * Checks whether the class has a mapped reference or embed for the specified field and
      * is a single valued association.
-     *
-     * @param string $fieldName
      */
-    public function isSingleValuedAssociation($fieldName): bool
+    public function isSingleValuedAssociation(string $fieldName): bool
     {
         return $this->isSingleValuedReference($fieldName) || $this->isSingleValuedEmbed($fieldName);
     }
@@ -1885,10 +1725,8 @@ use const PHP_VERSION_ID;
     /**
      * Checks whether the class has a mapped reference or embed for the specified field and
      * is a collection valued association.
-     *
-     * @param string $fieldName
      */
-    public function isCollectionValuedAssociation($fieldName): bool
+    public function isCollectionValuedAssociation(string $fieldName): bool
     {
         return $this->isCollectionValuedReference($fieldName) || $this->isCollectionValuedEmbed($fieldName);
     }
@@ -1939,24 +1777,16 @@ use const PHP_VERSION_ID;
 
     /**
      * Casts the identifier to its portable PHP type.
-     *
-     * @param mixed $id
-     *
-     * @return mixed $id
      */
-    public function getPHPIdentifierValue($id)
+    public function getPHPIdentifierValue(mixed $id): mixed
     {
         return $this->getFieldType($this->identifier)->convertToPHPValue($id);
     }
 
     /**
      * Casts the identifier to its database type.
-     *
-     * @param mixed $id
-     *
-     * @return mixed $id
      */
-    public function getDatabaseIdentifierValue($id)
+    public function getDatabaseIdentifierValue(mixed $id): mixed
     {
         return $this->getFieldType($this->identifier)->convertToDatabaseValue($id);
     }
@@ -1965,10 +1795,8 @@ use const PHP_VERSION_ID;
      * Sets the document identifier of a document.
      *
      * The value will be converted to a PHP type before being set.
-     *
-     * @param mixed $id
      */
-    public function setIdentifierValue(object $document, $id): void
+    public function setIdentifierValue(object $document, mixed $id): void
     {
         $id = $this->getPHPIdentifierValue($id);
         $this->propertyAccessors[$this->identifier]->setValue($document, $id);
@@ -1976,10 +1804,8 @@ use const PHP_VERSION_ID;
 
     /**
      * Gets the document identifier as a PHP type.
-     *
-     * @return mixed $id
      */
-    public function getIdentifierValue(object $document)
+    public function getIdentifierValue(object $document): mixed
     {
         return $this->propertyAccessors[$this->identifier]->getValue($document);
     }
@@ -1988,56 +1814,36 @@ use const PHP_VERSION_ID;
      * Since MongoDB only allows exactly one identifier field this is a proxy
      * to {@see getIdentifierValue()} and returns an array with the identifier
      * field as a key.
-     *
-     * @param object $object
      */
-    public function getIdentifierValues($object): array
+    public function getIdentifierValues(object $object): array
     {
         return [$this->identifier => $this->getIdentifierValue($object)];
     }
 
     /**
      * Get the document identifier object as a database type.
-     *
-     * @return mixed $id
      */
-    public function getIdentifierObject(object $document)
+    public function getIdentifierObject(object $document): mixed
     {
         return $this->getDatabaseIdentifierValue($this->getIdentifierValue($document));
     }
 
     /**
      * Sets the specified field to the specified value on the given document.
-     *
-     * @param mixed $value
      */
-    public function setFieldValue(object $document, string $field, $value): void
+    public function setFieldValue(object $document, string $field, mixed $value): void
     {
-        if ($document instanceof InternalProxy && ! $document->__isInitialized()) {
-            //property changes to an uninitialized proxy will not be tracked or persisted,
-            //so the proxy needs to be loaded first.
-            $document->__load();
-        } elseif ($document instanceof GhostObjectInterface && ! $document->isProxyInitialized()) {
-            $document->initializeProxy();
-        } elseif (PHP_VERSION_ID >= 80400) {
-            $this->reflClass->initializeLazyObject($document);
-        }
+        $this->reflClass->initializeLazyObject($document);
 
         $this->propertyAccessors[$field]->setValue($document, $value);
     }
 
     /**
      * Gets the specified field's value off the given document.
-     *
-     * @return mixed
      */
-    public function getFieldValue(object $document, string $field)
+    public function getFieldValue(object $document, string $field): mixed
     {
-        if ($document instanceof InternalProxy && $field !== $this->identifier && ! $document->__isInitialized()) {
-            $document->__load();
-        } elseif ($document instanceof GhostObjectInterface && $field !== $this->identifier && ! $document->isProxyInitialized()) {
-            $document->initializeProxy();
-        } elseif (PHP_VERSION_ID >= 80400 && $field !== $this->identifier && $this->reflClass->isUninitializedLazyObject($document)) {
+        if ($field !== $this->identifier) {
             $this->reflClass->initializeLazyObject($document);
         }
 
@@ -2155,18 +1961,6 @@ use const PHP_VERSION_ID;
     }
 
     /**
-     * Checks whether the mapped class uses the COLLECTION_PER_CLASS inheritance mapping strategy.
-     *
-     * @deprecated since 2.17 with no replacement.
-     */
-    public function isInheritanceTypeCollectionPerClass(): bool
-    {
-        trigger_deprecation('doctrine/mongodb-odm', '2.17', 'The method %s() is deprecated with no replacement.', __FUNCTION__);
-
-        return $this->inheritanceType === self::INHERITANCE_TYPE_COLLECTION_PER_CLASS;
-    }
-
-    /**
      * Sets the mapped subclasses of this class.
      *
      * @param class-string[] $subclasses The names of all mapped subclasses.
@@ -2210,18 +2004,6 @@ use const PHP_VERSION_ID;
     public function isIdGeneratorIncrement(): bool
     {
         return $this->generatorType === self::GENERATOR_TYPE_INCREMENT;
-    }
-
-    /**
-     * Checks whether the class will generate a uuid id.
-     *
-     * @deprecated Since 2.15, the UUID id generator is deprecated. Use GENERATOR_TYPE_AUTO with the UUID type instead.
-     */
-    public function isIdGeneratorUuid(): bool
-    {
-        trigger_deprecation('doctrine/mongodb-odm', '2.15', 'The method %s() is deprecated. Use GENERATOR_TYPE_AUTO with the UUID type instead.', __FUNCTION__);
-
-        return $this->generatorType === self::GENERATOR_TYPE_UUID;
     }
 
     /**
@@ -2302,6 +2084,21 @@ use const PHP_VERSION_ID;
         $this->lockField = $lockField;
     }
 
+    public function setPropertyAccessor(string $name, PropertyAccessors\PropertyAccessor $accessor): void
+    {
+        $this->propertyAccessors[$name] = $accessor;
+    }
+
+    public function unsetFieldMapping(string $fieldName): void
+    {
+        unset($this->fieldMappings[$fieldName]);
+    }
+
+    public function unsetAssociationMapping(string $fieldName): void
+    {
+        unset($this->associationMappings[$fieldName]);
+    }
+
     /**
      * Marks this class as read only, no change tracking is applied to it.
      */
@@ -2343,6 +2140,31 @@ use const PHP_VERSION_ID;
         $this->timeSeriesOptions = $options;
     }
 
+    public function markAsFile(): void
+    {
+        $this->isFile = true;
+    }
+
+    public function markAsEncrypted(): void
+    {
+        $this->isEncrypted = true;
+    }
+
+    public function markAsMappedSuperclass(): void
+    {
+        $this->isMappedSuperclass = true;
+    }
+
+    public function markAsEmbeddedDocument(): void
+    {
+        $this->isEmbeddedDocument = true;
+    }
+
+    public function markAsQueryResultDocument(): void
+    {
+        $this->isQueryResultDocument = true;
+    }
+
     public function getFieldNames(): array
     {
         return array_keys($this->fieldMappings);
@@ -2353,18 +2175,13 @@ use const PHP_VERSION_ID;
         return array_keys($this->associationMappings);
     }
 
-    /** @param string $fieldName */
-    public function getTypeOfField($fieldName): ?string
+    public function getTypeOfField(string $fieldName): ?string
     {
         return $this->fieldMappings[$fieldName]['type'] ?? null;
     }
 
-    /**
-     * @param string $assocName
-     *
-     * @return class-string|null
-     */
-    public function getAssociationTargetClass($assocName): ?string
+    /** @return class-string|null */
+    public function getAssociationTargetClass(string $assocName): ?string
     {
         if (! isset($this->associationMappings[$assocName])) {
             throw new InvalidArgumentException("Association name expected, '" . $assocName . "' is not an association.");
@@ -2391,14 +2208,12 @@ use const PHP_VERSION_ID;
         return $this->associationMappings[$assocName]['collectionClass'];
     }
 
-    /** @param string $assocName */
-    public function isAssociationInverseSide($assocName): bool
+    public function isAssociationInverseSide(string $assocName): bool
     {
         throw new BadMethodCallException(__METHOD__ . '() is not implemented yet.');
     }
 
-    /** @param string $assocName */
-    public function getAssociationMappedByTargetField($assocName): string
+    public function getAssociationMappedByTargetField(string $assocName): string
     {
         throw new BadMethodCallException(__METHOD__ . '() is not implemented yet.');
     }
@@ -2538,13 +2353,7 @@ use const PHP_VERSION_ID;
         }
 
         if (isset($mapping['targetDocument']) && isset($mapping['discriminatorMap'])) {
-            trigger_deprecation(
-                'doctrine/mongodb-odm',
-                '2.2',
-                'Mapping both "targetDocument" and "discriminatorMap" on field "%s" in class "%s" is deprecated. Only one of them can be used at a time',
-                $mapping['fieldName'],
-                $this->name,
-            );
+            throw MappingException::targetDocumentCanNotBeCombinedWithDiscriminatorMap($this->name, $mapping['fieldName']);
         }
 
         if (isset($mapping['reference']) && $mapping['type'] === self::ONE) {
@@ -2583,9 +2392,6 @@ use const PHP_VERSION_ID;
             }
         }
 
-        $mapping['isOwningSide']  = true;
-        $mapping['isInverseSide'] = false;
-
         if (isset($mapping['version'])) {
             $mapping['notSaved'] = true;
             $this->setVersionMapping($mapping);
@@ -2596,6 +2402,8 @@ use const PHP_VERSION_ID;
             $this->setLockMapping($mapping);
         }
 
+        $mapping['isOwningSide']  = true;
+        $mapping['isInverseSide'] = false;
         if (isset($mapping['reference'])) {
             if (isset($mapping['inversedBy']) && $mapping['inversedBy']) {
                 $mapping['isOwningSide']  = true;
@@ -2629,21 +2437,6 @@ use const PHP_VERSION_ID;
         $this->checkDuplicateMapping($mapping);
         $this->typeRequirementsAreMet($mapping);
 
-        $deprecatedTypes = [
-            Type::BOOLEAN => Type::BOOL,
-            Type::INTEGER => Type::INT,
-            Type::INTID => Type::INT,
-        ];
-        if (isset($deprecatedTypes[$mapping['type']])) {
-            trigger_deprecation(
-                'doctrine/mongodb-odm',
-                '2.1',
-                'The "%s" mapping type is deprecated. Use "%s" instead.',
-                $mapping['type'],
-                $deprecatedTypes[$mapping['type']],
-            );
-        }
-
         $this->fieldMappings[$mapping['fieldName']] = $mapping;
         if (isset($mapping['association'])) {
             $this->associationMappings[$mapping['fieldName']] = $mapping;
@@ -2651,7 +2444,7 @@ use const PHP_VERSION_ID;
 
         $accessor = PropertyAccessorFactory::createPropertyAccessor($this->name, $mapping['fieldName']);
 
-        if (PHP_VERSION_ID >= 80400 && $accessor->getUnderlyingReflector()->isVirtual()) {
+        if ($accessor->getUnderlyingReflector()->isVirtual()) {
             throw MappingException::mappingVirtualPropertyNotAllowed($this->name, $mapping['fieldName']);
         }
 
@@ -2682,157 +2475,128 @@ use const PHP_VERSION_ID;
      *
      * Parts that are also NOT serialized because they cannot be properly unserialized:
      *      - reflClass (ReflectionClass)
-     *      - reflFields (ReflectionProperty array)
      *      - propertyAccessors (ReflectionProperty array)
      *
      * @return array<string, mixed> The serialized data.
      */
     public function __serialize(): array
     {
-        // @phpstan-ignore notIdentical.alwaysTrue (soft-final class, subclasses exist at runtime)
-        if (static::class !== self::class && (new ReflectionMethod($this, '__sleep'))->getDeclaringClass() !== self::class) {
-            trigger_deprecation(
-                'doctrine/mongodb-odm',
-                '2.16',
-                'The method __sleep() is deprecated. Implement and use %s() instead.',
-                __METHOD__,
-            );
+        $data = [
+            'fieldMappings' => $this->fieldMappings,
+            'associationMappings' => $this->associationMappings,
+            'identifier' => $this->identifier,
+            'name' => $this->name,
+            'db' => $this->db,
+            'collection' => $this->collection,
+            'readPreference' => $this->readPreference,
+            'readPreferenceTags' => $this->readPreferenceTags,
+            'writeConcern' => $this->writeConcern,
+            'rootDocumentName' => $this->rootDocumentName,
+            'generatorType' => $this->generatorType,
+            'generatorOptions' => $this->generatorOptions,
+            'idGenerator' => $this->idGenerator,
+            'indexes' => $this->indexes,
+            'shardKey' => $this->shardKey,
+            'timeSeriesOptions' => $this->timeSeriesOptions,
+        ];
+
+        // The rest of the metadata is only serialized if necessary.
+        if ($this->changeTrackingPolicy !== self::CHANGETRACKING_DEFERRED_IMPLICIT) {
+            $data['changeTrackingPolicy'] = $this->changeTrackingPolicy;
         }
 
-        $data = [];
-        foreach ($this->__sleep() as $field) {
-            $data[$field] = $this->$field;
+        if ($this->customRepositoryClassName) {
+            $data['customRepositoryClassName'] = $this->customRepositoryClassName;
+        }
+
+        if ($this->inheritanceType !== self::INHERITANCE_TYPE_NONE || $this->discriminatorField !== null) {
+            $data['inheritanceType']           = $this->inheritanceType;
+            $data['discriminatorField']        = $this->discriminatorField;
+            $data['discriminatorValue']        = $this->discriminatorValue;
+            $data['discriminatorMap']          = $this->discriminatorMap;
+            $data['defaultDiscriminatorValue'] = $this->defaultDiscriminatorValue;
+            $data['parentClasses']             = $this->parentClasses;
+            $data['subClasses']                = $this->subClasses;
+        }
+
+        if ($this->isMappedSuperclass) {
+            $data['isMappedSuperclass'] = $this->isMappedSuperclass;
+        }
+
+        if ($this->isEmbeddedDocument) {
+            $data['isEmbeddedDocument'] = $this->isEmbeddedDocument;
+        }
+
+        if ($this->isQueryResultDocument) {
+            $data['isQueryResultDocument'] = $this->isQueryResultDocument;
+        }
+
+        if ($this->isView) {
+            $data['isView']    = $this->isView;
+            $data['rootClass'] = $this->rootClass;
+        }
+
+        if ($this->isFile) {
+            $data['isFile']         = $this->isFile;
+            $data['bucketName']     = $this->bucketName;
+            $data['chunkSizeBytes'] = $this->chunkSizeBytes;
+        }
+
+        if ($this->isVersioned) {
+            $data['isVersioned']  = $this->isVersioned;
+            $data['versionField'] = $this->versionField;
+        }
+
+        if ($this->isLockable) {
+            $data['isLockable'] = $this->isLockable;
+            $data['lockField']  = $this->lockField;
+        }
+
+        if ($this->lifecycleCallbacks) {
+            $data['lifecycleCallbacks'] = $this->lifecycleCallbacks;
+        }
+
+        if ($this->collectionCapped) {
+            $data['collectionCapped'] = $this->collectionCapped;
+            $data['collectionSize']   = $this->collectionSize;
+            $data['collectionMax']    = $this->collectionMax;
+        }
+
+        if ($this->isReadOnly) {
+            $data['isReadOnly'] = $this->isReadOnly;
+        }
+
+        if ($this->validator !== null) {
+            $data['validator']        = $this->validator;
+            $data['validationAction'] = $this->validationAction;
+            $data['validationLevel']  = $this->validationLevel;
+        }
+
+        if ($this->searchIndexes) {
+            $data['searchIndexes'] = $this->searchIndexes;
+        }
+
+        if ($this->isEncrypted) {
+            $data['isEncrypted'] = $this->isEncrypted;
         }
 
         return $data;
     }
 
     /**
-     * @deprecated
+     * Restores state after unserialization.
      *
-     * @return list<string> The names of all the fields that should be serialized.
-     */
-    public function __sleep()
-    {
-        // This metadata is always serialized/cached.
-        $serialized = [
-            'fieldMappings',
-            'associationMappings',
-            'identifier',
-            'name',
-            'db',
-            'collection',
-            'readPreference',
-            'readPreferenceTags',
-            'writeConcern',
-            'rootDocumentName',
-            'generatorType',
-            'generatorOptions',
-            'idGenerator',
-            'indexes',
-            'searchIndexes',
-            'shardKey',
-            'timeSeriesOptions',
-            'isEncrypted',
-        ];
-
-        // The rest of the metadata is only serialized if necessary.
-        if ($this->changeTrackingPolicy !== self::CHANGETRACKING_DEFERRED_IMPLICIT) {
-            $serialized[] = 'changeTrackingPolicy';
-        }
-
-        if ($this->customRepositoryClassName) {
-            $serialized[] = 'customRepositoryClassName';
-        }
-
-        if ($this->inheritanceType !== self::INHERITANCE_TYPE_NONE || $this->discriminatorField !== null) {
-            $serialized[] = 'inheritanceType';
-            $serialized[] = 'discriminatorField';
-            $serialized[] = 'discriminatorValue';
-            $serialized[] = 'discriminatorMap';
-            $serialized[] = 'defaultDiscriminatorValue';
-            $serialized[] = 'parentClasses';
-            $serialized[] = 'subClasses';
-        }
-
-        if ($this->isMappedSuperclass) {
-            $serialized[] = 'isMappedSuperclass';
-        }
-
-        if ($this->isEmbeddedDocument) {
-            $serialized[] = 'isEmbeddedDocument';
-        }
-
-        if ($this->isQueryResultDocument) {
-            $serialized[] = 'isQueryResultDocument';
-        }
-
-        if ($this->isView) {
-            $serialized[] = 'isView';
-            $serialized[] = 'rootClass';
-        }
-
-        if ($this->isFile) {
-            $serialized[] = 'isFile';
-            $serialized[] = 'bucketName';
-            $serialized[] = 'chunkSizeBytes';
-        }
-
-        if ($this->isVersioned) {
-            $serialized[] = 'isVersioned';
-            $serialized[] = 'versionField';
-        }
-
-        if ($this->isLockable) {
-            $serialized[] = 'isLockable';
-            $serialized[] = 'lockField';
-        }
-
-        if ($this->lifecycleCallbacks) {
-            $serialized[] = 'lifecycleCallbacks';
-        }
-
-        if ($this->collectionCapped) {
-            $serialized[] = 'collectionCapped';
-            $serialized[] = 'collectionSize';
-            $serialized[] = 'collectionMax';
-        }
-
-        if ($this->isReadOnly) {
-            $serialized[] = 'isReadOnly';
-        }
-
-        if ($this->validator !== null) {
-            $serialized[] = 'validator';
-            $serialized[] = 'validationAction';
-            $serialized[] = 'validationLevel';
-        }
-
-        return $serialized;
-    }
-
-    /**
-     * Restores the serialized values and some state that cannot be serialized/unserialized.
-     *
-     * @param array<string, mixed> $data The serialized data.
+     * @param array<string, mixed> $data
      */
     public function __unserialize(array $data): void
     {
-        foreach ($data as $field => $value) {
-            $this->$field = $value;
+        foreach ($data as $property => $value) {
+            $this->$property = $value;
         }
 
-        $this->__wakeup();
-    }
-
-    /** @deprecated */
-    public function __wakeup(): void
-    {
         // Restore ReflectionClass and properties
-        $this->reflClass         = new ReflectionClass($this->name);
-        $this->instantiator      = new Instantiator();
-        $this->reflectionService = new RuntimeReflectionService();
-        $this->reflFields        = new LegacyReflectionFields($this, $this->reflectionService);
+        $this->reflClass    = new ReflectionClass($this->name);
+        $this->instantiator = new Instantiator();
 
         foreach ($this->fieldMappings as $field => $mapping) {
             $accessor = PropertyAccessorFactory::createPropertyAccessor($mapping['declared'] ?? $this->name, $field);
@@ -2935,7 +2699,8 @@ use const PHP_VERSION_ID;
             }
 
             // Use the backing type of the enum for the mapping type
-            $type                = $reflection->getBackingType();
+            $type = $reflection->getBackingType();
+            assert($type instanceof ReflectionNamedType);
             $mapping['enumType'] = $reflection->getName();
         }
 

@@ -11,9 +11,7 @@ use Doctrine\ODM\MongoDB\Event\LifecycleEventArgs;
 use Doctrine\ODM\MongoDB\Event\PreLoadEventArgs;
 use Doctrine\ODM\MongoDB\Events;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
-use Doctrine\ODM\MongoDB\Proxy\InternalProxy;
 use Doctrine\ODM\MongoDB\UnitOfWork;
-use ProxyManager\Proxy\GhostObjectInterface;
 
 use function array_key_exists;
 use function chmod;
@@ -27,15 +25,12 @@ use function mkdir;
 use function rename;
 use function rtrim;
 use function sprintf;
-use function str_contains;
 use function str_replace;
 use function substr;
-use function trigger_deprecation;
 use function uniqid;
 use function var_export;
 
 use const DIRECTORY_SEPARATOR;
-use const PHP_VERSION_ID;
 
 /**
  * The HydratorFactory class is responsible for instantiating a correct hydrator
@@ -208,7 +203,6 @@ EOF
         if (isset(\$data['%1\$s']) || (! empty(\$this->class->fieldMappings['%2\$s']['nullable']) && array_key_exists('%1\$s', \$data))) {
             \$value = \$data['%1\$s'];
             if (\$value !== null) {
-                \$typeIdentifier = \$this->class->fieldMappings['%2\$s']['type'];
                 %3\$s
             } else {
                 \$return = null;
@@ -361,41 +355,6 @@ EOF
             }
         }
 
-        $defaultValues = [];
-        foreach ($class->fieldMappings as $fieldName => $mapping) {
-            $property = $class->propertyAccessors[$fieldName]->getUnderlyingReflector();
-            if (! $property->hasDefaultValue()) {
-                continue;
-            }
-
-            $defaultValues[$fieldName] = var_export($property->getDefaultValue(), true);
-        }
-
-        if ($defaultValues !== []) {
-            $entries = '';
-            foreach ($defaultValues as $fieldName => $defaultValue) {
-                $entries .= sprintf("                %s => %s,\n", var_export($fieldName, true), $defaultValue);
-            }
-
-            $code .= sprintf(<<<'EOF'
-
-        if ($document instanceof \Doctrine\ODM\MongoDB\Proxy\InternalProxy || $document instanceof \ProxyManager\Proxy\GhostObjectInterface) {
-            foreach ([
-%s            ] as $fieldName => $defaultValue) {
-                if (
-                    array_key_exists($fieldName, $hydratedData)
-                    || $this->class->propertyAccessors[$fieldName]->getUnderlyingReflector()->isInitialized($document)
-                ) {
-                    continue;
-                }
-
-                $this->class->propertyAccessors[$fieldName]->setValue($document, $defaultValue);
-            }
-        }
-
-EOF, $entries);
-        }
-
         $namespace = $this->hydratorNamespace;
         $code      = sprintf(
             <<<EOF
@@ -488,19 +447,7 @@ EOF
             }
         }
 
-        // Skip initialization to not load any object data
-        if (PHP_VERSION_ID >= 80400) {
-            $metadata->reflClass->markLazyObjectAsInitialized($document);
-        }
-
-        if ($document instanceof InternalProxy) {
-            $document->__setInitialized(true);
-        }
-
-        // Support for legacy proxy-manager-lts
-        if ($document instanceof GhostObjectInterface) {
-            $document->setProxyInitializer(null);
-        }
+        $metadata->reflClass->markLazyObjectAsInitialized($document);
 
         $data = $this->getHydratorFor($metadata->name)->hydrate($document, $data, $hints);
 
@@ -516,16 +463,10 @@ EOF
 
     private function closureToPHP(ClassMetadata $class, string $fieldName): string
     {
-        $code = $class->getFieldType($fieldName)->closureToPHP();
-
-        if (str_contains($code, '$typeIdentifier')) {
-            trigger_deprecation('doctrine/mongodb-odm', '2.16', 'Using $typeIdentifier in Type::closureToPHP() is deprecated and will be removed in Doctrine ODM 3.0');
-        }
-
         return str_replace(
             '$fieldName',
             var_export($fieldName, true),
-            $code,
+            $class->getFieldType($fieldName)->closureToPHP(),
         );
     }
 }

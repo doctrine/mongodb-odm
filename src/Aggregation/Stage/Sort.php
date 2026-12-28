@@ -41,7 +41,7 @@ class Sort extends Stage
      * @phpstan-param SortShape|string        $fieldName
      * @phpstan-param SortMeta|SortOrder|null $order
      */
-    public function __construct(Builder $builder, $fieldName, $order = null)
+    public function __construct(Builder $builder, array|string $fieldName, int|string|array|SortDirection|null $order = null)
     {
         parent::__construct($builder);
 

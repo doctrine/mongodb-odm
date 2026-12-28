@@ -8,7 +8,6 @@ use Doctrine\ODM\MongoDB\Configuration;
 use Doctrine\ODM\MongoDB\DocumentManager;
 use Doctrine\ODM\MongoDB\Mapping\Driver\AttributeDriver;
 use Doctrine\ODM\MongoDB\Proxy\Factory\NativeLazyObjectFactory;
-use Doctrine\ODM\MongoDB\Proxy\InternalProxy;
 use Doctrine\ODM\MongoDB\Tests\Query\Filter\Filter;
 use Doctrine\ODM\MongoDB\Types\TypeRegistry;
 use Doctrine\ODM\MongoDB\UnitOfWork;
@@ -16,7 +15,6 @@ use Doctrine\Persistence\Mapping\Driver\FileClassLocator;
 use Doctrine\Persistence\Mapping\Driver\MappingDriver;
 use MongoDB\Client;
 use PHPUnit\Framework\TestCase;
-use ProxyManager\Proxy\LazyLoadingInterface;
 
 use function assert;
 use function class_exists;
@@ -61,25 +59,14 @@ abstract class UnitTestCase extends TestCase
     {
         $config = new Configuration();
 
-        $config->setProxyDir(__DIR__ . '/../Proxies');
-        $config->setProxyNamespace('Proxies');
         $config->setHydratorDir(__DIR__ . '/../Hydrators');
         $config->setHydratorNamespace('Hydrators');
         $config->setPersistentCollectionDir(__DIR__ . '/../PersistentCollections');
         $config->setPersistentCollectionNamespace('PersistentCollections');
         $config->setDefaultDB(DOCTRINE_MONGODB_DATABASE);
         $config->setMetadataDriverImpl(static::createMetadataDriverImpl());
-        $config->setTypeProvider(new TypeRegistry());
 
-        if ($_ENV['USE_NATIVE_LAZY_OBJECT']) {
-            $config->setUseNativeLazyObject(true);
-        } elseif ($_ENV['USE_LAZY_GHOST_OBJECT']) {
-            $config->setUseLazyGhostObject(true);
-        }
-
-        if ($config->isNativeLazyObjectEnabled()) {
-            NativeLazyObjectFactory::enableTracking();
-        }
+        NativeLazyObjectFactory::enableTracking();
 
         $config->addFilter('testFilter', Filter::class);
         $config->addFilter('testFilter2', Filter::class);
@@ -116,11 +103,7 @@ abstract class UnitTestCase extends TestCase
 
     public static function isLazyObject(object $document): bool
     {
-        if ($_ENV['USE_NATIVE_LAZY_OBJECT']) {
-            return NativeLazyObjectFactory::isLazyObject($document);
-        }
-
-        return $document instanceof InternalProxy || $document instanceof LazyLoadingInterface;
+        return NativeLazyObjectFactory::isLazyObject($document);
     }
 
     protected static function createMetadataDriverImpl(): MappingDriver

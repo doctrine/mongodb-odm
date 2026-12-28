@@ -23,7 +23,7 @@ use function is_array;
  */
 abstract class AbstractSearchOperator extends Stage implements SearchOperator
 {
-    public function __construct(private Search $search, private DocumentPersister $persister)
+    public function __construct(private readonly Search $search, private readonly DocumentPersister $persister)
     {
         parent::__construct($search->builder);
     }
@@ -54,7 +54,7 @@ abstract class AbstractSearchOperator extends Stage implements SearchOperator
      * @phpstan-param SortShape|string                                       $fieldName
      * @phpstan-param -1|1|SortMeta|SortDirectionKeywords|SortDirection|null $order
      */
-    public function sort($fieldName, $order = null): Search
+    public function sort(array|string $fieldName, int|string|array|SortDirection|null $order = null): Search
     {
         return $this->search->sort($fieldName, $order);
     }

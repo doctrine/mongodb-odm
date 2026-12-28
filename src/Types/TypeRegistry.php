@@ -23,12 +23,9 @@ final class TypeRegistry implements TypeProvider, IteratorAggregate
 {
     private const BUILTIN_TYPES_MAP = [
         Type::ID => IdType::class,
-        Type::INTID => IntIdType::class,
         Type::CUSTOMID => CustomIdType::class,
         Type::BOOL => BooleanType::class,
-        Type::BOOLEAN => BooleanType::class,
         Type::INT => IntType::class,
-        Type::INTEGER => IntType::class,
         Type::INT64 => Int64Type::class,
         Type::FLOAT => FloatType::class,
         Type::STRING => StringType::class,
@@ -62,8 +59,6 @@ final class TypeRegistry implements TypeProvider, IteratorAggregate
 
     /** @var ServiceProviderInterface<mixed>|null */
     private ?ServiceProviderInterface $services = null;
-
-    private static ?TypeRegistry $sharedInstance = null;
 
     /**
      * Creates a registry pre-populated with all built-in types. Additional types passed via
@@ -182,16 +177,5 @@ final class TypeRegistry implements TypeProvider, IteratorAggregate
         foreach ($names as $name) {
             yield $name => $this->get($name);
         }
-    }
-
-    /**
-     * The shared instance is kept only for backward compatibility with the static methods of
-     * {@see Type} and for callers that have not yet injected a dedicated registry.
-     *
-     * @internal Do not use this method. Inject a dedicated TypeRegistry instead.
-     */
-    public static function getDeprecatedSharedInstance(): TypeRegistry
-    {
-        return self::$sharedInstance ??= new self();
     }
 }

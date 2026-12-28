@@ -14,7 +14,6 @@ use Doctrine\ODM\MongoDB\PersistentCollection\PersistentCollectionException;
 use Doctrine\ODM\MongoDB\PersistentCollection\PersistentCollectionInterface;
 use Doctrine\ODM\MongoDB\Persisters\CollectionPersister;
 use Doctrine\ODM\MongoDB\Persisters\PersistenceBuilder;
-use Doctrine\ODM\MongoDB\Proxy\InternalProxy;
 use Doctrine\ODM\MongoDB\Query\Query;
 use Doctrine\ODM\MongoDB\Registry\DocumentRegistry;
 use Doctrine\ODM\MongoDB\Registry\PersistenceState;
@@ -30,7 +29,6 @@ use MongoDB\BSON\UTCDateTime;
 use MongoDB\Driver\Exception\RuntimeException;
 use MongoDB\Driver\Session;
 use MongoDB\Driver\WriteConcern;
-use ProxyManager\Proxy\GhostObjectInterface;
 use ReflectionProperty;
 use Throwable;
 use UnexpectedValueException;
@@ -38,7 +36,6 @@ use UnexpectedValueException;
 use function array_diff_key;
 use function array_filter;
 use function array_intersect_key;
-use function array_key_exists;
 use function array_merge;
 use function assert;
 use function call_user_func;
@@ -53,8 +50,6 @@ use function spl_object_id;
 use function sprintf;
 use function trigger_deprecation;
 
-use const PHP_VERSION_ID;
-
 /**
  * The UnitOfWork is responsible for tracking changes to objects during an
  * "object-level" transaction and for writing out changes to the database
@@ -68,9 +63,6 @@ use const PHP_VERSION_ID;
  * }
  * @phpstan-type Hints array<int, mixed>
  * @phpstan-type CommitOptions array{
- *      fsync?: bool,
- *      safe?: int,
- *      w?: int,
  *      withTransaction?: bool,
  *      writeConcern?: WriteConcern
  * }
@@ -82,7 +74,7 @@ final class UnitOfWork implements PropertyChangedListener
      *
      * @deprecated Use {@see PersistenceState::Managed} instead.
      */
-    public const STATE_MANAGED = 1;
+    public const int STATE_MANAGED = 1;
 
     /**
      * A document is new if it has just been instantiated (i.e. using the "new" operator)
@@ -90,7 +82,7 @@ final class UnitOfWork implements PropertyChangedListener
      *
      * @deprecated Use {@see PersistenceState::New} instead.
      */
-    public const STATE_NEW = 2;
+    public const int STATE_NEW = 2;
 
     /**
      * A detached document is an instance with a persistent identity that is not
@@ -98,7 +90,7 @@ final class UnitOfWork implements PropertyChangedListener
      *
      * @deprecated Use {@see PersistenceState::Detached} instead.
      */
-    public const STATE_DETACHED = 3;
+    public const int STATE_DETACHED = 3;
 
     /**
      * A removed document instance is an instance with a persistent identity,
@@ -107,11 +99,9 @@ final class UnitOfWork implements PropertyChangedListener
      *
      * @deprecated Use {@see PersistenceState::Removed} instead.
      */
-    public const STATE_REMOVED = 4;
+    public const int STATE_REMOVED = 4;
 
-    /** @internal */
-    public const DEPRECATED_WRITE_OPTIONS = ['fsync', 'safe', 'w'];
-    private const TRANSACTION_OPTIONS     = [
+    private const array TRANSACTION_OPTIONS = [
         'maxCommitTimeMS' => 1,
         'readConcern' => 1,
         'readPreference' => 1,
@@ -339,19 +329,6 @@ final class UnitOfWork implements PropertyChangedListener
      */
     public function commit(array $options = []): void
     {
-        foreach (self::DEPRECATED_WRITE_OPTIONS as $deprecatedOption) {
-            if (! array_key_exists($deprecatedOption, $options)) {
-                continue;
-            }
-
-            trigger_deprecation(
-                'doctrine/mongodb-odm',
-                '2.6',
-                'The "%s" commit option is deprecated.',
-                $deprecatedOption,
-            );
-        }
-
         // Raise preFlush
         $this->evm->dispatchEvent(Events::preFlush, new Event\PreFlushEventArgs($this->dm));
 
@@ -662,13 +639,8 @@ final class UnitOfWork implements PropertyChangedListener
 
             // Document is "fully" MANAGED: it was already fully persisted before
             // and we have a copy of the original data
-            $originalData           = $objectState->originalData ?? [];
-            $isChangeTrackingNotify = $class->isChangeTrackingNotify();
-            if ($isChangeTrackingNotify && ! $recompute && isset($this->documentChangeSets[$oid])) {
-                $changeSet = $this->documentChangeSets[$oid];
-            } else {
-                $changeSet = [];
-            }
+            $originalData = $objectState->originalData ?? [];
+            $changeSet    = [];
 
             $gridFSMetadataProperty = null;
 
@@ -720,10 +692,6 @@ final class UnitOfWork implements PropertyChangedListener
                     }
 
                     $changeSet[$propName] = [$orgValue, $actualValue];
-                    continue;
-                }
-
-                if ($isChangeTrackingNotify) {
                     continue;
                 }
 
@@ -878,7 +846,7 @@ final class UnitOfWork implements PropertyChangedListener
             }
 
             foreach ($documentsToProcess as $document) {
-                // Ignore uninitialized proxy objects
+                // Ignore uninitialized lazy objects
                 if ($this->isUninitializedObject($document)) {
                     continue;
                 }
@@ -907,19 +875,11 @@ final class UnitOfWork implements PropertyChangedListener
      *
      * @throws InvalidArgumentException
      */
-    private function computeAssociationChanges(object $parentDocument, array $assoc, $value): void
+    private function computeAssociationChanges(object $parentDocument, array $assoc, mixed $value): void
     {
         $isNewParentDocument   = isset($this->scheduledDocumentInsertions[spl_object_id($parentDocument)]);
         $class                 = $this->dm->getClassMetadata($parentDocument::class);
         $topOrExistingDocument = ( ! $isNewParentDocument || ! $class->isEmbeddedDocument);
-
-        if ($value instanceof InternalProxy && ! $value->__isInitialized()) {
-            return;
-        }
-
-        if ($value instanceof GhostObjectInterface && ! $value->isProxyInitialized()) {
-            return;
-        }
 
         if ($value instanceof PersistentCollectionInterface && $value->isDirty() && $value->getOwner() !== null && ($assoc['isOwningSide'] || isset($assoc['embedded']))) {
             if ($topOrExistingDocument || CollectionHelper::usesSet($assoc['strategy'])) {
@@ -1039,7 +999,7 @@ final class UnitOfWork implements PropertyChangedListener
      */
     public function recomputeSingleDocumentChangeSet(ClassMetadata $class, object $document): void
     {
-        // Ignore uninitialized proxy objects
+        // Ignore uninitialized lazy objects
         if ($this->isUninitializedObject($document)) {
             return;
         }
@@ -1555,7 +1515,7 @@ final class UnitOfWork implements PropertyChangedListener
      *
      * @template T of object
      */
-    public function tryGetById($id, ClassMetadata $class)
+    public function tryGetById(mixed $id, ClassMetadata $class): object|false
     {
         trigger_deprecation(
             'doctrine/mongodb-odm',
@@ -1891,21 +1851,10 @@ final class UnitOfWork implements PropertyChangedListener
                             if (! $managedCol->isEmpty() && $managedCol !== $mergeCol) {
                                 $managedCol->unwrap()->clear();
                                 $managedCol->setDirty(true);
-
-                                if ($assoc2['isOwningSide'] && $class->isChangeTrackingNotify()) {
-                                    $this->scheduleForSynchronization($managedCopy);
-                                }
                             }
                         }
                     }
                 }
-
-                if (! $class->isChangeTrackingNotify()) {
-                    continue;
-                }
-
-                // Just treat all properties as changed, there is no other choice.
-                $this->propertyChanged($managedCopy, $name, null, $prop->getValue($managedCopy));
             }
 
             if ($class->isChangeTrackingDeferredExplicit()) {
@@ -2256,37 +2205,22 @@ final class UnitOfWork implements PropertyChangedListener
      *
      * @internal
      */
-    public function clear(?string $documentName = null): void
+    public function clear(): void
     {
-        if ($documentName === null) {
-            $this->documentChangeSets           =
-            $this->scheduledForSynchronization  =
-            $this->scheduledDocumentInsertions  =
-            $this->scheduledDocumentUpserts     =
-            $this->scheduledDocumentUpdates     =
-            $this->scheduledDocumentDeletions   =
-            $this->scheduledCollectionUpdates   =
-            $this->scheduledCollectionDeletions =
-            $this->orphanRemovals               =
-            $this->hasScheduledCollections      = [];
+        $this->documentChangeSets           =
+        $this->scheduledForSynchronization  =
+        $this->scheduledDocumentInsertions  =
+        $this->scheduledDocumentUpserts     =
+        $this->scheduledDocumentUpdates     =
+        $this->scheduledDocumentDeletions   =
+        $this->scheduledCollectionUpdates   =
+        $this->scheduledCollectionDeletions =
+        $this->orphanRemovals               =
+        $this->hasScheduledCollections      = [];
 
-            $this->documentRegistry->clear();
+        $this->documentRegistry->clear();
 
-            $event = new Event\OnClearEventArgs($this->dm);
-        } else {
-            $visited = [];
-            foreach ($this->documentRegistry->getIdentityMap() as $className => $documents) {
-                if ($className !== $documentName) {
-                    continue;
-                }
-
-                foreach ($documents as $document) {
-                    $this->doDetach($document, $visited);
-                }
-            }
-
-            $event = new Event\OnClearEventArgs($this->dm, $documentName);
-        }
+        $event = new Event\OnClearEventArgs($this->dm);
 
         $this->evm->dispatchEvent(Events::onClear, $event);
     }
@@ -2637,15 +2571,7 @@ final class UnitOfWork implements PropertyChangedListener
             /** @phpstan-var T $document */
             $document = $this->documentRegistry->getIdentityMap()[$class->name][$serializedId];
             if ($this->isUninitializedObject($document)) {
-                if ($this->dm->getConfiguration()->isNativeLazyObjectEnabled()) {
-                    $class->reflClass->markLazyObjectAsInitialized($document);
-                } elseif ($document instanceof InternalProxy) {
-                    $document->__setInitialized(true);
-                } elseif ($document instanceof GhostObjectInterface) {
-                    $document->setProxyInitializer(null);
-                } else {
-                    throw new \RuntimeException(sprintf('Expected uninitialized proxy or ghost object from class "%s"', $document::class));
-                }
+                $class->reflClass->markLazyObjectAsInitialized($document);
 
                 $overrideLocalValues = true;
                 if ($document instanceof NotifyPropertyChanged) {
@@ -2743,7 +2669,7 @@ final class UnitOfWork implements PropertyChangedListener
      *
      * @return mixed The identifier value
      */
-    public function getDocumentIdentifier(object $document)
+    public function getDocumentIdentifier(object $document): mixed
     {
         trigger_deprecation(
             'doctrine/mongodb-odm',
@@ -2783,7 +2709,7 @@ final class UnitOfWork implements PropertyChangedListener
      * @param mixed                $id   The identifier values.
      * @param array<string, mixed> $data
      */
-    public function registerManaged(object $document, $id, array $data): void
+    public function registerManaged(object $document, mixed $id, array $data): void
     {
         $class = $this->dm->getClassMetadata($document::class);
 
@@ -2818,7 +2744,7 @@ final class UnitOfWork implements PropertyChangedListener
      * @param mixed  $oldValue     The old value of the property.
      * @param mixed  $newValue     The new value of the property.
      */
-    public function propertyChanged($sender, $propertyName, $oldValue, $newValue): void
+    public function propertyChanged(object $sender, string $propertyName, mixed $oldValue, mixed $newValue): void
     {
         $oid   = spl_object_id($sender);
         $class = $this->dm->getClassMetadata($sender::class);
@@ -2913,30 +2839,23 @@ final class UnitOfWork implements PropertyChangedListener
      */
     public function initializeObject(object $obj): void
     {
-        if ($obj instanceof InternalProxy && $obj->__isInitialized() === false) {
-            $obj->__load();
-        } elseif ($obj instanceof GhostObjectInterface && $obj->isProxyInitialized() === false) {
-            $obj->initializeProxy();
-        } elseif ($obj instanceof PersistentCollectionInterface) {
+        if ($obj instanceof PersistentCollectionInterface) {
             $obj->initialize();
-        } elseif (PHP_VERSION_ID >= 80400) {
+        } else {
             $this->dm->getClassMetadata($obj::class)->reflClass->initializeLazyObject($obj);
         }
     }
 
     /**
-     * Helper method to check whether a lazy loading proxy or persistent collection has been initialized.
+     * Helper method to check whether a lazy object or persistent collection has been initialized.
      *
      * @internal
      */
     public function isUninitializedObject(object $obj): bool
     {
         return match (true) {
-            $obj instanceof InternalProxy => ! $obj->__isInitialized(),
-            $obj instanceof GhostObjectInterface => ! $obj->isProxyInitialized(),
             $obj instanceof PersistentCollectionInterface => ! $obj->isInitialized(),
-            $this->dm->getConfiguration()->isNativeLazyObjectEnabled() => $this->dm->getClassMetadata($obj::class)->reflClass->isUninitializedLazyObject($obj),
-            default => false
+            default => $this->dm->getClassMetadata($obj::class)->reflClass->isUninitializedLazyObject($obj),
         };
     }
 

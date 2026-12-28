@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Doctrine\ODM\MongoDB\Tests;
 
-use Composer\InstalledVersions;
 use Doctrine\ODM\MongoDB\Configuration;
 use Doctrine\ODM\MongoDB\ConfigurationException;
 use Doctrine\ODM\MongoDB\PersistentCollection\PersistentCollectionFactory;
@@ -13,93 +12,14 @@ use Doctrine\ODM\MongoDB\Types\TypeProvider;
 use Doctrine\ODM\MongoDB\Types\TypeRegistry;
 use LogicException;
 use MongoDB\Driver\Manager;
-use PHPUnit\Framework\Attributes\IgnoreDeprecations;
-use PHPUnit\Framework\Attributes\RequiresPhp;
-use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
-use ProxyManager\Configuration as ProxyManagerConfiguration;
 use stdClass;
-use Symfony\Component\VarExporter\LazyGhostTrait;
 
 use function base64_encode;
-use function class_exists;
 use function str_repeat;
-use function trait_exists;
-use function version_compare;
 
 class ConfigurationTest extends TestCase
 {
-    #[RequiresPhp('< 8.4')]
-    public function testUseNativeLazyObjectBeforePHP84(): void
-    {
-        $c = new Configuration();
-
-        self::expectException(LogicException::class);
-        self::expectExceptionMessage('Native lazy objects require PHP 8.4 or higher.');
-
-        $c->setUseNativeLazyObject(true);
-    }
-
-    #[IgnoreDeprecations]
-    public function testUseLazyGhostObject(): void
-    {
-        $c = new Configuration();
-
-        if (! trait_exists(LazyGhostTrait::class)) {
-            $this->expectException(LogicException::class);
-            $this->expectExceptionMessage('Package "symfony/var-exporter" >= 8.0 does not provide lazy ghost objects, use native lazy objects instead.');
-        }
-
-        self::assertFalse($c->isLazyGhostObjectEnabled());
-        $c->setUseLazyGhostObject(true);
-        self::assertTrue($c->isLazyGhostObjectEnabled());
-
-        if (! class_exists(ProxyManagerConfiguration::class)) {
-            $this->expectException(LogicException::class);
-            $this->expectExceptionMessage('Package "friendsofphp/proxy-manager-lts" is required to disable LazyGhostObject.');
-        }
-
-        $c->setUseLazyGhostObject(false);
-        self::assertFalse($c->isLazyGhostObjectEnabled());
-    }
-
-    #[RequiresPhp('>= 8.4')]
-    public function testUseLazyGhostObjectWithSymfony8(): void
-    {
-        if (InstalledVersions::isInstalled('symfony/var-exporter') && version_compare(InstalledVersions::getVersion('symfony/var-exporter'), '8', '<')) {
-            $this->markTestSkipped('Symfony VarExporter 8 or higher is not installed.');
-        }
-
-        $c = new Configuration();
-
-        self::expectException(LogicException::class);
-        self::expectExceptionMessage('Package "symfony/var-exporter" >= 8.0 does not provide lazy ghost objects, use native lazy objects instead.');
-
-        $c->setUseLazyGhostObject(true);
-    }
-
-    #[IgnoreDeprecations]
-    public function testNativeLazyObjectDeprecatedByDefault(): void
-    {
-        $c = new Configuration();
-
-        self::assertFalse($c->isNativeLazyObjectEnabled());
-    }
-
-    #[RequiresPhp('>= 8.4')]
-    #[TestWith([true])]
-    #[TestWith([false])]
-    public function testConflictingLazyObjectSettings(bool $flag): void
-    {
-        $c = new Configuration();
-        $c->setUseNativeLazyObject(true);
-
-        self::expectException(LogicException::class);
-        self::expectExceptionMessage('Cannot enable or disable LazyGhostObject when native lazy objects are enabled.');
-
-        $c->setUseLazyGhostObject($flag);
-    }
-
     public function testDefaultPersistentCollectionFactory(): void
     {
         $c       = new Configuration();
@@ -260,22 +180,54 @@ class ConfigurationTest extends TestCase
         $c->setKmsProvider(['type' => ['not', 'a', 'string']]);
     }
 
-    public function testTypeProvider(): void
+    public function testDefaultTypeProvider(): void
     {
         $c = new Configuration();
-        self::assertSame($c->getTypeProvider(), TypeRegistry::getDeprecatedSharedInstance());
+
+        $defaultProvider = $c->getTypeProvider();
+        self::assertInstanceOf(TypeRegistry::class, $defaultProvider);
+        self::assertSame($defaultProvider, $c->getTypeProvider());
+    }
+
+    public function testDefaultTypeProvidersAreDistinctBetweenConfigurations(): void
+    {
+        $configuration1 = new Configuration();
+        $configuration2 = new Configuration();
+
+        self::assertInstanceOf(TypeRegistry::class, $configuration1->getTypeProvider());
+        self::assertInstanceOf(TypeRegistry::class, $configuration2->getTypeProvider());
+        self::assertNotSame($configuration1->getTypeProvider(), $configuration2->getTypeProvider());
+    }
+
+    public function testTypeProviderCanBeSetBeforeUse(): void
+    {
+        $c = new Configuration();
 
         $typeRegistry = $this->createStub(TypeProvider::class);
         $c->setTypeProvider($typeRegistry);
         self::assertSame($typeRegistry, $c->getTypeProvider());
     }
 
-    public function testTypeProviderCannotBeReplacedOnceSet(): void
+    public function testTypeProviderCanBeReplacedBeforeUse(): void
     {
         $c = new Configuration();
-        $c->setTypeProvider(new TypeRegistry());
 
-        self::expectException(LogicException::class);
+        $firstProvider  = $this->createStub(TypeProvider::class);
+        $secondProvider = $this->createStub(TypeProvider::class);
+
+        $c->setTypeProvider($firstProvider);
+        $c->setTypeProvider($secondProvider);
+
+        self::assertSame($secondProvider, $c->getTypeProvider());
+    }
+
+    public function testTypeProviderCannotBeSetAfterUse(): void
+    {
+        $c = new Configuration();
+        $c->getTypeProvider();
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The TypeProvider is already in use and cannot be changed.');
         $c->setTypeProvider(new TypeRegistry());
     }
 
