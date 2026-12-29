@@ -9,86 +9,30 @@ use DateTime;
 use Doctrine\ODM\MongoDB\ChangeSets\ChangeSet;
 use Doctrine\ODM\MongoDB\ChangeSets\ChangeSetComputationRequest;
 use Doctrine\ODM\MongoDB\ChangeSets\ChangeSetComputer;
-use Doctrine\ODM\MongoDB\Configuration;
-use Doctrine\ODM\MongoDB\DocumentManager;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
-use Doctrine\ODM\MongoDB\Mapping\Driver\AttributeDriver;
 use Doctrine\ODM\MongoDB\PersistentCollection\PersistentCollectionInterface;
-use Doctrine\ODM\MongoDB\Proxy\Factory\NativeLazyObjectFactory;
+use Doctrine\ODM\MongoDB\Tests\UnitTestCase;
 use Documents\Address;
 use Documents\File;
 use Documents\FileMetadata;
 use Documents\Profile;
 use Documents\User;
-use PHPUnit\Framework\TestCase;
 use stdClass;
 
-use function sys_get_temp_dir;
-
-/**
- * Deliberately does not extend BaseTestCase: that base class pings a real
- * MongoDB server during setUp() (transaction-support detection), which this
- * suite must not need — ChangeSetComputer is computed purely from class
- * metadata and plain arrays, no database required. A DocumentManager is
- * still built here, but only to resolve ClassMetadata via the attribute
- * driver; no command is ever sent to the (never-connected) client.
- */
-class ChangeSetComputerTest extends TestCase
+class ChangeSetComputerTest extends UnitTestCase
 {
-    private static ?DocumentManager $metadataOnlyDocumentManager = null;
-
     private ChangeSetComputer $computer;
 
     protected function setUp(): void
     {
+        parent::setUp();
+
         $this->computer = new ChangeSetComputer();
-    }
-
-    /**
-     * @param class-string<T> $className
-     *
-     * @return ClassMetadata<T>
-     *
-     * @template T of object
-     */
-    private function getClassMetadata(string $className): ClassMetadata
-    {
-        return self::getMetadataOnlyDocumentManager()->getClassMetadata($className);
-    }
-
-    private static function getMetadataOnlyDocumentManager(): DocumentManager
-    {
-        if (self::$metadataOnlyDocumentManager !== null) {
-            return self::$metadataOnlyDocumentManager;
-        }
-
-        $config = new Configuration();
-        $config->setProxyDir(sys_get_temp_dir());
-        $config->setProxyNamespace('Proxies');
-        $config->setHydratorDir(sys_get_temp_dir());
-        $config->setHydratorNamespace('Hydrators');
-        $config->setPersistentCollectionDir(sys_get_temp_dir());
-        $config->setPersistentCollectionNamespace('PersistentCollections');
-        $config->setDefaultDB('doctrine_odm_changeset_computer_test');
-        $config->setMetadataDriverImpl(AttributeDriver::create([__DIR__ . '/../../Documents']));
-
-        if ($_ENV['USE_NATIVE_LAZY_OBJECT']) {
-            $config->setUseNativeLazyObject(true);
-        } elseif ($_ENV['USE_LAZY_GHOST_OBJECT']) {
-            $config->setUseLazyGhostObject(true);
-        }
-
-        if ($config->isNativeLazyObjectEnabled()) {
-            NativeLazyObjectFactory::enableTracking();
-        }
-
-        // The client is never connected to: only getClassMetadata() is used below.
-        return self::$metadataOnlyDocumentManager = DocumentManager::create(null, $config);
     }
 
     public function testNewDocumentRecordsEveryFieldAsChanged(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
         $profile  = new Profile();
 
@@ -115,7 +59,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testManagedDocumentSkipsNotSavedField(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
 
         $changeSet = $this->compute(new ChangeSetComputationRequest(
@@ -133,7 +77,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testGridFsOnlyDiffsMetadataField(): void
     {
-        $class    = $this->getClassMetadata(File::class);
+        $class    = $this->dm->getClassMetadata(File::class);
         $document = new File();
         $oldMeta  = new FileMetadata();
         $newMeta  = new FileMetadata();
@@ -155,7 +99,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testEmbedOneReplacementIsRecorded(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
         $oldValue = new Address();
         $newValue = new Address();
@@ -177,7 +121,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testReferenceOneOwningSideReplacementIsRecorded(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
         $oldValue = new Profile();
         $newValue = new Profile();
@@ -198,7 +142,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testReferenceOneInverseSideIsNotRecordedForManagedDocument(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
 
         $changeSet = $this->compute(new ChangeSetComputationRequest(
@@ -216,7 +160,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testChangeTrackingNotifySkipsRegularFieldButStillRecordsAssociations(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
         $address  = new Address();
 
@@ -236,7 +180,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testNotifyReusesExistingChangeSetUnlessForceRecompute(): void
     {
-        $class        = $this->getClassMetadata(User::class);
+        $class        = $this->dm->getClassMetadata(User::class);
         $document     = new User();
         $originalData = ['hits' => 1, 'address' => null];
         $existing     = new ChangeSet($document, $originalData);
@@ -276,7 +220,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testReferenceManyChangeIsRecordedWhenActualDiffers(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
 
         $changeSet = $this->compute(new ChangeSetComputationRequest(
@@ -294,7 +238,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testDirtyPersistentCollectionWithUnchangedReferenceIsRecorded(): void
     {
-        $class      = $this->getClassMetadata(User::class);
+        $class      = $this->dm->getClassMetadata(User::class);
         $document   = new User();
         $collection = $this->createMock(PersistentCollectionInterface::class);
         $collection->method('isDirty')->willReturn(true);
@@ -314,7 +258,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testCleanPersistentCollectionScheduledForDeletionIsStillRecorded(): void
     {
-        $class      = $this->getClassMetadata(User::class);
+        $class      = $this->dm->getClassMetadata(User::class);
         $document   = new User();
         $collection = $this->createMock(PersistentCollectionInterface::class);
         $collection->method('isDirty')->willReturn(false);
@@ -334,7 +278,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testCleanUnscheduledPersistentCollectionIsNotRecorded(): void
     {
-        $class      = $this->getClassMetadata(User::class);
+        $class      = $this->dm->getClassMetadata(User::class);
         $document   = new User();
         $collection = $this->createMock(PersistentCollectionInterface::class);
         $collection->method('isDirty')->willReturn(false);
@@ -354,7 +298,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testEquivalentDateValuesAreSkipped(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
 
         $changeSet = $this->compute(new ChangeSetComputationRequest(
@@ -372,7 +316,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testDifferingDateValuesAreRecorded(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
 
         $changeSet = $this->compute(new ChangeSetComputationRequest(
@@ -429,7 +373,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testComputeChangeSetsBatchesMultipleDocuments(): void
     {
-        $class     = $this->getClassMetadata(User::class);
+        $class     = $this->dm->getClassMetadata(User::class);
         $document1 = new User();
         $document2 = new User();
 
@@ -448,7 +392,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testComputeChangeSetForNewDocumentShortCircuits(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
 
         $result = $this->computer->computeChangeSet(
@@ -463,7 +407,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testComputeChangeSetForUnchangedDocumentShortCircuits(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
 
         $result = $this->computer->computeChangeSet(
@@ -479,7 +423,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testComputeChangeSetSchedulesEmbedOneOrphanRemoval(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
         $oldValue = new Address();
 
@@ -494,7 +438,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testComputeChangeSetSchedulesOwningReferenceOneOrphanRemovalOnlyWhenConfigured(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
         $oldValue = new Profile();
 
@@ -509,7 +453,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testComputeChangeSetSchedulesCollectionDeletionForReplacedCollection(): void
     {
-        $class    = $this->getClassMetadata(User::class);
+        $class    = $this->dm->getClassMetadata(User::class);
         $document = new User();
         $oldValue = $this->createMock(PersistentCollectionInterface::class);
         $oldValue->method('isDirty')->willReturn(false);
@@ -526,7 +470,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testComputeChangeSetSkipsCollectionDeletionForSameInstance(): void
     {
-        $class      = $this->getClassMetadata(User::class);
+        $class      = $this->dm->getClassMetadata(User::class);
         $document   = new User();
         $collection = $this->createMock(PersistentCollectionInterface::class);
         $collection->method('isDirty')->willReturn(true);
@@ -541,7 +485,7 @@ class ChangeSetComputerTest extends TestCase
 
     public function testComputeChangeSetMergesOntoExistingChangeSetUsingOnlyThisPassDiffForScheduling(): void
     {
-        $class        = $this->getClassMetadata(User::class);
+        $class        = $this->dm->getClassMetadata(User::class);
         $document     = new User();
         $originalData = ['hits' => 1, 'address' => null];
         $existing     = new ChangeSet($document, $originalData);
