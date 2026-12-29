@@ -1088,7 +1088,12 @@ final class DocumentPersister
     {
         if (is_array($value)) {
             foreach ($value as $k => $v) {
-                if ($k === '$exists' || $k === '$type' || $k === '$currentDate') {
+                if (in_array($k, ['$exists', '$type', '$currentDate', '$minDistance', '$maxDistance'], true)) {
+                    continue;
+                }
+
+                // Geometries and shapes are already in query form, their parts are not values of the field's type
+                if (is_array($v) && in_array($k, ['$geoWithin', '$geoIntersects', '$near', '$nearSphere'], true)) {
                     continue;
                 }
 
