@@ -38,6 +38,7 @@ use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use ReflectionProperty;
 use Throwable;
 
+use function array_keys;
 use function end;
 use function spl_object_id;
 use function sprintf;
@@ -769,6 +770,28 @@ class UnitOfWorkTest extends BaseTestCase
         $changeSet = $this->uow->getDocumentChangeSet($user);
 
         self::assertSame([1, 7], $changeSet['count']);
+    }
+
+    public function testEmbeddedChangeBubblesUpAgainAfterParentChangeSetIsCleared(): void
+    {
+        $address = new Address();
+        $address->setCity('Berlin');
+        $user = new User();
+        $user->setAddress($address);
+        $this->dm->persist($user);
+        $this->dm->flush();
+
+        $address->setCity('Paris');
+        $this->uow->computeChangeSets();
+        $this->uow->clearDocumentChangeSet($user);
+
+        self::assertSame([], $this->uow->getDocumentChangeSet($user));
+
+        $this->uow->recomputeSingleDocumentChangeSet($this->dm->getClassMetadata(User::class), $user);
+
+        $changeSet = $this->uow->getDocumentChangeSet($user);
+        self::assertSame(['address'], array_keys($changeSet));
+        self::assertSame([$address, $address], $changeSet['address']);
     }
 
     /**
