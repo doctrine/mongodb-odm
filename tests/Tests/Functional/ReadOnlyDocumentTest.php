@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace Doctrine\ODM\MongoDB\Tests\Functional;
 
+use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\Common\Collections\Collection;
 use Doctrine\ODM\MongoDB\Mapping\Annotations as ODM;
+use Doctrine\ODM\MongoDB\PersistentCollection\PersistentCollectionInterface;
 use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
+use Documents\Phonenumber;
+use Documents\User;
 use MongoDB\BSON\ObjectId;
 
 class ReadOnlyDocumentTest extends BaseTestCase
@@ -61,6 +66,24 @@ class ReadOnlyDocumentTest extends BaseTestCase
         self::assertEmpty($this->uow->getDocumentChangeSet($rod));
     }
 
+    public function testBorrowedCollectionIsNotClonedOntoReadOnlyDocument(): void
+    {
+        $rod  = new ReadOnlyDocument('yay');
+        $user = new User();
+        $user->addPhonenumber(new Phonenumber('12345'));
+        $this->dm->persist($rod);
+        $this->dm->persist($user);
+        $this->dm->flush();
+
+        $phonenumbers      = $user->getPhonenumbers();
+        $rod->phonenumbers = $phonenumbers;
+        $this->uow->recomputeSingleDocumentChangeSet($this->dm->getClassMetadata(ReadOnlyDocument::class), $rod);
+
+        self::assertInstanceOf(PersistentCollectionInterface::class, $phonenumbers);
+        self::assertSame($phonenumbers, $rod->phonenumbers);
+        self::assertSame($user, $phonenumbers->getOwner());
+    }
+
     public function testCantBeUpdated(): void
     {
         $rod = new ReadOnlyDocument('yay');
@@ -89,8 +112,13 @@ class ReadOnlyDocument
     #[ODM\Field(type: 'string')]
     public $value;
 
+    /** @var Collection<int, Phonenumber> */
+    #[ODM\EmbedMany(targetDocument: Phonenumber::class)]
+    public $phonenumbers;
+
     public function __construct(string $value)
     {
-        $this->value = $value;
+        $this->value        = $value;
+        $this->phonenumbers = new ArrayCollection();
     }
 }
