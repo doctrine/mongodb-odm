@@ -44,3 +44,7 @@ methods have moved to other `@internal` classes:
 - `loadCollection()`, `createReferenceManyInverseSideQuery()` and
   `createReferenceManyWithRepositoryMethodCursor()` are now on the object
   returned by `DocumentPersister::getCollectionLoader()`.
+- `load()`, `loadAll()`, `refresh()`, `exists()`, `lock()` and `unlock()` are now
+  on the object returned by `DocumentPersister::getDocumentLoader()`. `load()`
+  only accepts an array of criteria; a scalar identifier or `null` is no longer
+  accepted.
