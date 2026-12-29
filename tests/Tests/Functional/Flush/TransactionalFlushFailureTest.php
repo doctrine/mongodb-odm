@@ -459,6 +459,83 @@ class TransactionalFlushFailureTest extends FlushFailureTestCase
         );
     }
 
+    public function testNextFlushAfterFailedCommitAppliesEveryChangeOnce(): void
+    {
+        $updated = new User();
+        $updated->setUsername('alcaeus');
+        $removed = new User();
+        $removed->setUsername('jmikola');
+        $this->dm->persist($updated);
+        $this->dm->persist($removed);
+        $this->dm->flush();
+
+        $updated->setCount(5);
+        $updated->getPhonenumbers()->add(new Phonenumber('12345'));
+        $this->dm->remove($removed);
+
+        $inserted = new User();
+        $inserted->setUsername('GromNaN');
+        $this->dm->persist($inserted);
+
+        $upserted = new User();
+        $upserted->setId(new ObjectId());
+        $upserted->setUsername('malarzm');
+        $upserted->setCount(5);
+        $this->dm->persist($upserted);
+
+        $this->createFailPoint('commitTransaction', transient: true, times: 2);
+        $this->assertFlushFails(RuntimeException::class);
+
+        self::assertSame(2, $this->countDocuments(User::class));
+
+        $this->dm->flush();
+
+        self::assertSame(3, $this->countDocuments(User::class));
+        self::assertSame(0, $this->countDocuments(User::class, ['username' => 'jmikola']));
+        self::assertSame(1, $this->countDocuments(User::class, ['username' => 'alcaeus', 'count' => 5, 'phonenumbers' => ['$size' => 1]]));
+        self::assertSame(1, $this->countDocuments(User::class, ['username' => 'GromNaN']));
+        self::assertSame(1, $this->countDocuments(User::class, ['username' => 'malarzm', 'count' => 5]));
+        $this->assertNothingLeftToFlush();
+    }
+
+    public function testNextFlushAfterFailedCommitWritesVersionedDocument(): void
+    {
+        $user = new VersionedUser();
+        $user->setUsername('alcaeus');
+        $this->dm->persist($user);
+        $this->dm->flush();
+
+        $user->setUsername('jmikola');
+        $user->getPhonenumbers()->add(new Phonenumber('12345'));
+
+        $this->createFailPoint('commitTransaction', transient: true, times: 2);
+        $this->assertFlushFails(RuntimeException::class);
+
+        self::assertSame(1, $user->getVersion());
+
+        $this->dm->flush();
+
+        self::assertSame(2, $user->getVersion());
+        self::assertSame(1, $this->countDocuments(VersionedUser::class, ['username' => 'jmikola', 'version' => 2, 'phonenumbers' => ['$size' => 1]]));
+        $this->assertNothingLeftToFlush();
+    }
+
+    public function testUnknownCommitResultIsRetriedWithoutRepeatingWrites(): void
+    {
+        $user = new User();
+        $user->setUsername('alcaeus');
+        $this->dm->persist($user);
+        $this->dm->flush();
+
+        $user->setCount(5);
+
+        $this->createFailPoint('commitTransaction', errorLabels: ['UnknownTransactionCommitResult']);
+        $this->dm->flush();
+
+        self::assertSame(1, $this->countDocuments(User::class, ['count' => 5]));
+        $this->assertNothingLeftToFlush();
+    }
+
     protected static function getConfiguration(): Configuration
     {
         $configuration = parent::getConfiguration();
