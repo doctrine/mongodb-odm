@@ -30,3 +30,14 @@ changed, for anyone calling it directly despite the annotation:
   instead of `int $oid`, and `unset()`s the document's changeset instead of
   replacing it with `[]` — so `isset()`-style checks against the internal
   changeset map now see it as absent afterwards rather than present-but-empty.
+
+## `DocumentPersister` has been split up
+
+`DocumentPersister` is `@internal`, but user repositories can reach it through
+the protected `DocumentRepository::getDocumentPersister()` method. The following
+methods have moved to other `@internal` classes:
+
+- `prepareProjection()`, `prepareSort()`, `prepareFieldName()`,
+  `addDiscriminatorToPreparedQuery()`, `addFilterToPreparedQuery()` and
+  `prepareQueryOrNewObj()` are now on the object returned by
+  `DocumentPersister::getCriteriaPreparer()`.
