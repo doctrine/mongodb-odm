@@ -90,6 +90,19 @@ final class DocumentRegistry implements Countable
         return $wasInIdentityMap;
     }
 
+    /**
+     * Tracks a document again with the state it had before {@see stopTracking()}.
+     *
+     * @phpstan-param ClassMetadata<T> $class
+     *
+     * @template T of object
+     */
+    public function restore(ClassMetadata $class, object $document, ManagedObjectState $objectState): void
+    {
+        $this->objectStates[$document] = $objectState;
+        $this->addToIdentityMap($class, $document);
+    }
+
     public function clear(): void
     {
         $this->objectStates = new SplObjectStorage();

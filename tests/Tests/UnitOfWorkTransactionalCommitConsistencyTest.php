@@ -7,10 +7,13 @@ namespace Doctrine\ODM\MongoDB\Tests;
 use Doctrine\ODM\MongoDB\Configuration;
 use Doctrine\ODM\MongoDB\DocumentManager;
 use Documents\Address;
+use Documents\Book;
+use Documents\Chapter;
 use Documents\ForumUser;
 use Documents\FriendUser;
 use Documents\Phonenumber;
 use Documents\User;
+use Documents\VersionedUser;
 use MongoDB\BSON\ObjectId;
 use MongoDB\Client;
 use MongoDB\Driver\Exception\BulkWriteException;
@@ -672,6 +675,150 @@ class UnitOfWorkTransactionalCommitConsistencyTest extends BaseTestCase
         );
 
         self::assertTrue($this->uow->isScheduledForInsert($user));
+    }
+
+    public function testTransientCommitTransactionErrorOnVersionedUpdateIsRetried(): void
+    {
+        $user = new VersionedUser();
+        $user->setUsername('alcaeus');
+        $this->uow->persist($user);
+        $this->uow->commit();
+
+        $user->setUsername('jmikola');
+
+        // The update succeeds on the first attempt, so the retry has to expect the same version again
+        $this->createFailPoint('commitTransaction', transient: true);
+
+        $this->uow->commit();
+
+        self::assertSame(2, $user->getVersion());
+        self::assertSame(
+            1,
+            $this->dm->getDocumentCollection(VersionedUser::class)->countDocuments(['username' => 'jmikola', 'version' => 2]),
+        );
+    }
+
+    public function testFailedCommitTransactionKeepsDeletedDocumentManaged(): void
+    {
+        $user           = new ForumUser();
+        $user->username = 'alcaeus';
+        $this->uow->persist($user);
+        $this->uow->commit();
+
+        $this->uow->remove($user);
+
+        $this->createFailPoint('commitTransaction', transient: true, times: 2);
+
+        try {
+            $this->uow->commit();
+            self::fail('Expected exception when committing');
+        } catch (Throwable $e) {
+            self::assertInstanceOf(RuntimeException::class, $e);
+        }
+
+        self::assertSame(1, $this->dm->getDocumentCollection(ForumUser::class)->countDocuments());
+        self::assertTrue($this->uow->isScheduledForDelete($user));
+        self::assertTrue($this->dm->getDocumentRegistry()->isInIdentityMap($this->dm->getClassMetadata(ForumUser::class), $user));
+    }
+
+    public function testTransientCommitTransactionErrorOnDeleteIsRetried(): void
+    {
+        $user           = new ForumUser();
+        $user->username = 'alcaeus';
+        $this->uow->persist($user);
+        $this->uow->commit();
+
+        $this->uow->remove($user);
+
+        $this->createFailPoint('commitTransaction', transient: true);
+
+        $this->uow->commit();
+
+        self::assertSame(0, $this->dm->getDocumentCollection(ForumUser::class)->countDocuments());
+        self::assertFalse($this->dm->contains($user));
+    }
+
+    public function testTransientCommitTransactionErrorOnVersionedCollectionUpdateIsRetried(): void
+    {
+        $user = new VersionedUser();
+        $user->setUsername('alcaeus');
+        $this->uow->persist($user);
+        $this->uow->commit();
+
+        // The collection is written by a separate query, which has to expect the new version
+        $user->getPhonenumbers()->add(new Phonenumber('12345'));
+
+        $this->createFailPoint('commitTransaction', transient: true);
+
+        $this->uow->commit();
+
+        self::assertSame(2, $user->getVersion());
+        self::assertSame(
+            1,
+            $this->dm->getDocumentCollection(VersionedUser::class)->countDocuments(['version' => 2, 'phonenumbers' => ['$size' => 1]]),
+        );
+    }
+
+    public function testFailedCommitTransactionRestoresInitialVersion(): void
+    {
+        $inserted = new VersionedUser();
+        $inserted->setUsername('alcaeus');
+        $this->uow->persist($inserted);
+
+        $upserted = new VersionedUser();
+        $upserted->setId(new ObjectId());
+        $upserted->setUsername('jmikola');
+        $this->uow->persist($upserted);
+
+        $this->createFailPoint('commitTransaction', transient: true, times: 2);
+
+        try {
+            $this->uow->commit();
+            self::fail('Expected exception when committing');
+        } catch (Throwable $e) {
+            self::assertInstanceOf(RuntimeException::class, $e);
+        }
+
+        self::assertNull($inserted->getVersion());
+        self::assertNull($upserted->getVersion());
+    }
+
+    public function testTransientCommitTransactionErrorOnAtomicCollectionRemovalIsRetried(): void
+    {
+        $book = new Book();
+        $book->chapters->add(new Chapter('Introduction'));
+        $this->uow->persist($book);
+        $this->uow->commit();
+
+        $book->chapters->clear();
+
+        $this->createFailPoint('commitTransaction', transient: true);
+
+        $this->uow->commit();
+
+        self::assertSame(
+            0,
+            $this->dm->getDocumentCollection(Book::class)->countDocuments(['chapters' => ['$exists' => true]]),
+        );
+    }
+
+    public function testTransientCommitTransactionErrorOnAtomicCollectionUpdateIsRetried(): void
+    {
+        $book = new Book();
+        $book->chapters->add(new Chapter('Introduction'));
+        $this->uow->persist($book);
+        $this->uow->commit();
+
+        $book->chapters->add(new Chapter('Conclusion'));
+
+        $this->createFailPoint('commitTransaction', transient: true);
+
+        $this->uow->commit();
+
+        self::assertSame(
+            1,
+            $this->dm->getDocumentCollection(Book::class)->countDocuments(['chapters' => ['$size' => 2]]),
+        );
     }
 
     /** Create a document manager with a single host to ensure failpoints target the correct server */

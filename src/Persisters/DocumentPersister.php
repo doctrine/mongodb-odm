@@ -215,7 +215,7 @@ final class DocumentPersister
                 assert($type instanceof Versionable);
                 if ($nextVersion === null) {
                     $nextVersion = $type->getNextVersion(null);
-                    $this->class->propertyAccessors[$this->class->versionField]->setValue($document, $nextVersion);
+                    $this->setVersion($document, $nextVersion);
                 }
 
                 $data[$versionMapping['name']] = $type->convertToDatabaseValue($nextVersion);
@@ -293,7 +293,7 @@ final class DocumentPersister
             assert($type instanceof Versionable);
             if ($nextVersion === null) {
                 $nextVersion = $type->getNextVersion(null);
-                $this->class->propertyAccessors[$this->class->versionField]->setValue($document, $nextVersion);
+                $this->setVersion($document, $nextVersion);
             }
 
             $data['$set'][$versionMapping['name']] = $type->convertToDatabaseValue($nextVersion);
@@ -404,7 +404,7 @@ final class DocumentPersister
             }
 
             if ($this->class->isVersioned) {
-                $this->class->propertyAccessors[$this->class->versionField]->setValue($document, $nextVersion);
+                $this->setVersion($document, $nextVersion);
             }
         }
 
@@ -1462,6 +1462,18 @@ final class DocumentPersister
         }
 
         return $discriminatorValues;
+    }
+
+    private function setVersion(object $document, mixed $version): void
+    {
+        $accessor        = $this->class->propertyAccessors[$this->class->versionField];
+        $previousVersion = $accessor->getValue($document);
+
+        $accessor->setValue($document, $version);
+
+        $this->uow->onTransactionRollback(static function () use ($accessor, $document, $previousVersion): void {
+            $accessor->setValue($document, $previousVersion);
+        });
     }
 
     /** @param array<string, mixed> $options */

@@ -185,10 +185,10 @@ final class PersistenceBuilder
                     $updateData['$set'][$mapping['name']] = $this->prepareAssociatedCollectionValue($new, true);
                 } elseif (CollectionHelper::isAtomic($mapping['strategy']) && $this->uow->isCollectionScheduledForDeletion($new)) {
                     $updateData['$unset'][$mapping['name']] = true;
-                    $this->uow->unscheduleCollectionDeletion($new);
+                    $this->unscheduleCollectionDeletion($new);
                 } elseif (CollectionHelper::isAtomic($mapping['strategy']) && $this->uow->isCollectionScheduledForDeletion($old)) {
                     $updateData['$unset'][$mapping['name']] = true;
-                    $this->uow->unscheduleCollectionDeletion($old);
+                    $this->unscheduleCollectionDeletion($old);
                 } elseif ($mapping['association'] === ClassMetadata::EMBED_MANY) {
                     foreach ($new as $key => $embeddedDoc) {
                         if ($this->uow->isScheduledForInsert($embeddedDoc)) {
@@ -218,7 +218,7 @@ final class PersistenceBuilder
                 $updateData['$set'][$mapping['name']] = $this->prepareAssociatedCollectionValue($coll, true);
             } elseif (CollectionHelper::isAtomic($mapping['strategy']) && $this->uow->isCollectionScheduledForDeletion($coll)) {
                 $updateData['$unset'][$mapping['name']] = true;
-                $this->uow->unscheduleCollectionDeletion($coll);
+                $this->unscheduleCollectionDeletion($coll);
             }
             // @ReferenceMany is handled by CollectionPersister
         }
@@ -507,10 +507,36 @@ final class PersistenceBuilder
             $setData = array_values($setData);
         }
 
-        $this->uow->unscheduleCollectionDeletion($coll);
-        $this->uow->unscheduleCollectionUpdate($coll);
+        $this->unscheduleCollectionUpdate($coll);
+        $this->unscheduleCollectionDeletion($coll);
 
         return $setData;
+    }
+
+    /** @param PersistentCollectionInterface<array-key, object> $coll */
+    private function unscheduleCollectionDeletion(PersistentCollectionInterface $coll): void
+    {
+        if (! $this->uow->isCollectionScheduledForDeletion($coll)) {
+            return;
+        }
+
+        $this->uow->unscheduleCollectionDeletion($coll);
+        $this->uow->onTransactionRollback(function () use ($coll): void {
+            $this->uow->scheduleCollectionDeletion($coll);
+        });
+    }
+
+    /** @param PersistentCollectionInterface<array-key, object> $coll */
+    private function unscheduleCollectionUpdate(PersistentCollectionInterface $coll): void
+    {
+        if (! $this->uow->isCollectionScheduledForUpdate($coll)) {
+            return;
+        }
+
+        $this->uow->unscheduleCollectionUpdate($coll);
+        $this->uow->onTransactionRollback(function () use ($coll): void {
+            $this->uow->scheduleCollectionUpdate($coll);
+        });
     }
 
     /**
