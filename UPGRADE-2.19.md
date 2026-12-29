@@ -41,3 +41,6 @@ methods have moved to other `@internal` classes:
   `addDiscriminatorToPreparedQuery()`, `addFilterToPreparedQuery()` and
   `prepareQueryOrNewObj()` are now on the object returned by
   `DocumentPersister::getCriteriaPreparer()`.
+- `loadCollection()`, `createReferenceManyInverseSideQuery()` and
+  `createReferenceManyWithRepositoryMethodCursor()` are now on the object
+  returned by `DocumentPersister::getCollectionLoader()`.
