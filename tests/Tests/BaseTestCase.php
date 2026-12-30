@@ -49,11 +49,7 @@ abstract class BaseTestCase extends UnitTestCase
 
         // Remove any fail points that may have been set
         if ($this->disableFailPoints) {
-            $client->getDatabase('admin')->command([
-                'configureFailPoint' => 'failCommand',
-                'mode' => 'off',
-            ]);
-            $this->disableFailPoints = false;
+            $this->disableFailPoints();
         }
 
         // Check if the database exists. Calling listCollections on a non-existing
@@ -188,6 +184,15 @@ abstract class BaseTestCase extends UnitTestCase
         return $manager->selectServer()->getType() !== Server::TYPE_STANDALONE;
     }
 
+    protected function disableFailPoints(): void
+    {
+        $this->dm->getClient()->getDatabase('admin')->command([
+            'configureFailPoint' => 'failCommand',
+            'mode' => 'off',
+        ]);
+        $this->disableFailPoints = false;
+    }
+
     /** @param list<string>|null $errorLabels */
     protected function createFailPoint(
         string $failCommand,
@@ -195,13 +200,15 @@ abstract class BaseTestCase extends UnitTestCase
         int $times = 1,
         int $errorCode = 192, // FailPointEnabled
         ?array $errorLabels = null,
+        int $skip = 0,
     ): void {
         try {
             $this->dm->getClient()->getManager()->executeCommand(
                 'admin',
                 new Command([
                     'configureFailPoint' => 'failCommand',
-                    'mode'               => ['times' => $times],
+                    // When skipping commands, every later one fails until the fail point is disabled
+                    'mode'               => $skip ? ['skip' => $skip] : ['times' => $times],
                     'data' => [
                         'errorCode' => $errorCode,
                         'errorLabels' => $errorLabels ?? ($transient ? ['TransientTransactionError'] : []),
