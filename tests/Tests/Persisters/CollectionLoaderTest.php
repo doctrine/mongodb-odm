@@ -289,6 +289,13 @@ class CollectionLoaderTest extends BaseTestCase
 
     public function testCreateReferenceManyWithRepositoryMethodCursorPrimesConfiguredFields(): void
     {
+        // Creating collections before inserting data helps avoid aborted transactions on sharded clusters
+        // Without this, the transaction fails because an "error from cluster data placement"
+        $sm = $this->dm->getSchemaManager();
+        $sm->createDocumentCollection(BlogPost::class);
+        $sm->createDocumentCollection(Comment::class);
+        $sm->createDocumentCollection(User::class);
+
         $author = new User();
         $author->setUsername('dave');
         $blogPost        = new BlogPost('Announcing 2.0');
