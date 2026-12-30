@@ -64,11 +64,7 @@ The biggest shift from an ActiveRecord mindset: the `DocumentManager` delays que
 
 ### UnitOfWork
 
-The `DocumentManager` delegates change-tracking to an internal `UnitOfWork`, rarely touched directly:
-
-```php
-$size = $dm->getUnitOfWork()->size(); // number of managed documents — worth checking in dev
-```
+The `DocumentManager` delegates change-tracking to an internal `UnitOfWork`, rarely touched directly. The more documents it manages, the more `flush()` costs in time and memory.
 
 A new unit of work starts implicitly on `DocumentManager` creation or right after `flush()`; `$dm->close()` discards it (unpersisted changes are lost).
 

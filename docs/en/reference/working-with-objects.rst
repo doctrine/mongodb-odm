@@ -26,19 +26,9 @@ The cost of flush()
 ~~~~~~~~~~~~~~~~~~~
 
 How costly a flush operation is in terms of performance mainly
-depends on the size. You can get the size of your Unit of Work as
-follows:
-
-.. code-block:: php
-
-    <?php
-
-    $uowSize = $dm->getUnitOfWork()->size();
-
-The size represents the number of managed documents in the Unit of
-Work. This size affects the performance of flush() operations due
-to change tracking and, of course, memory consumption, so you may
-want to check it from time to time during development.
+depends on the size. It affects the performance of flush()
+operations due to change tracking and, of course, memory
+consumption.
 
 .. caution::
 
