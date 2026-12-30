@@ -70,6 +70,30 @@ UnitOfWork instance the DocumentManager is currently using.
     marked as INTERNAL by not using them and carefully read the API
     documentation.
 
+Creating documents from database data
+-------------------------------------
+
+.. note::
+    ``DocumentManager#getOrCreateDocument()`` was introduced in MongoDB ODM 2.19.
+
+If you read data with the MongoDB driver instead of through the
+``DocumentManager``, you can turn it into a managed document:
+
+.. code-block:: php
+
+    <?php
+
+    $data = $dm->getDocumentCollection(User::class)->findOne(
+        ['username' => 'jwage'],
+        ['typeMap' => ['root' => 'array', 'document' => 'array', 'array' => 'array']],
+    );
+
+    $user = $dm->getOrCreateDocument(User::class, $data);
+
+The data has to be in the form it is stored in, using database field names and
+including the ``_id``. If the document is already managed, the existing instance
+is returned and keeps its current values.
+
 Persisting documents
 --------------------
 

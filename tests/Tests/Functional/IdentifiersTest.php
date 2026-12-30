@@ -30,7 +30,7 @@ class IdentifiersTest extends BaseTestCase
         $userTest = $test->getUser();
         self::assertEquals($user->getId(), $userTest->getId());
         self::assertTrue(self::isLazyObject($userTest));
-        self::assertTrue($this->uow->isUninitializedObject($userTest));
+        self::assertTrue($this->dm->isUninitializedObject($userTest));
 
         $this->dm->clear();
 
@@ -42,10 +42,10 @@ class IdentifiersTest extends BaseTestCase
         self::assertEquals($user->getId(), $class->getIdentifierValue($user));
         self::assertEquals($user->getId(), $class->getFieldValue($foundUser, 'id'));
         self::assertTrue(self::isLazyObject($foundUser));
-        self::assertTrue($this->uow->isUninitializedObject($foundUser));
+        self::assertTrue($this->dm->isUninitializedObject($foundUser));
 
         self::assertEquals('jwage', $foundUser->getUsername());
-        self::assertFalse($this->uow->isUninitializedObject($foundUser));
+        self::assertFalse($this->dm->isUninitializedObject($foundUser));
     }
 
     public function testIdentifiersAreSet(): void

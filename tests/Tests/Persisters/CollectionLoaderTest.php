@@ -29,7 +29,7 @@ use function sort;
 
 /**
  * Unit-style coverage for CollectionLoader, constructed directly rather than
- * through DocumentPersister/UnitOfWork::loadCollection(). This complements
+ * through DocumentPersister/ObjectLoader::loadCollection(). This complements
  * (rather than replaces) the existing black-box coverage in
  * Functional\DocumentPersisterTest and Functional\ReferencesTest, which
  * exercise collection loading indirectly via the public lazy-loading API.
@@ -310,6 +310,6 @@ class CollectionLoaderTest extends BaseTestCase
         self::assertCount(1, $documents);
         $loadedComment = $documents[array_key_first($documents)];
         self::assertInstanceOf(Comment::class, $loadedComment);
-        self::assertFalse($this->uow->isUninitializedObject($loadedComment->author));
+        self::assertFalse($this->dm->isUninitializedObject($loadedComment->author));
     }
 }

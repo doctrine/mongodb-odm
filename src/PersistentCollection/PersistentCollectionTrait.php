@@ -145,7 +145,7 @@ trait PersistentCollectionTrait
         $this->initialized = true;
 
         $this->coll->clear();
-        $this->uow->loadCollection($this);
+        $this->dm->getObjectLoader()->loadCollection($this);
         $this->takeSnapshot();
 
         $this->mongoData = [];

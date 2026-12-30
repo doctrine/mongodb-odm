@@ -24,7 +24,7 @@ use PhpBench\Attributes\Warmup;
  *
  * benchExecuteAggregationHydrated hydrates into managed documents, so (as
  * in LoadDocumentBench) it's pinned to a single, un-warmed-up revolution
- * per iteration to avoid UnitOfWork::getOrCreateDocument() silently
+ * per iteration to avoid ObjectLoader::getOrCreateDocument() silently
  * skipping hydration on repeat runs of the same grouping query. The raw
  * variants never touch the identity map, so they can keep more
  * revolutions per iteration.
@@ -70,7 +70,7 @@ final class ExecuteAggregationBench extends BaseBench
         // revolutions below don't pay a one-off class-generation cost that
         // a warm application would never see. The clear() first is
         // essential: findOneBy() always queries, but
-        // UnitOfWork::getOrCreateDocument() still skips re-hydrating a
+        // ObjectLoader::getOrCreateDocument() still skips re-hydrating a
         // document that's already managed and initialized - which, without
         // this clear(), it is (persist()+flush() above left it that way).
         $this->getDocumentManager()->clear();

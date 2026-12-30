@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Doctrine\ODM\MongoDB\Iterator;
 
+use Doctrine\ODM\MongoDB\Hydrator\ObjectLoader;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
 use Doctrine\ODM\MongoDB\UnitOfWork;
 use Iterator;
@@ -32,7 +33,7 @@ final class HydratingIterator implements Iterator
      * @param ClassMetadata<TDocument>                 $class
      * @phpstan-param Hints $unitOfWorkHints
      */
-    public function __construct(Traversable $traversable, private UnitOfWork $unitOfWork, private ClassMetadata $class, private array $unitOfWorkHints = [])
+    public function __construct(Traversable $traversable, private ObjectLoader $objectLoader, private ClassMetadata $class, private array $unitOfWorkHints = [])
     {
         $this->iterator = new IteratorIterator($traversable);
         $this->iterator->rewind();
@@ -89,6 +90,6 @@ final class HydratingIterator implements Iterator
      */
     private function hydrate(?array $document): ?object
     {
-        return $document !== null ? $this->unitOfWork->getOrCreateDocument($this->class->name, $document, $this->unitOfWorkHints) : null;
+        return $document !== null ? $this->objectLoader->getOrCreateDocument($this->class->name, $document, $this->unitOfWorkHints) : null;
     }
 }

@@ -16,7 +16,7 @@ final class HydratingIteratorTest extends BaseTestCase
 {
     public function testConstructorRewinds(): void
     {
-        $iterator = new HydratingIterator($this->getTraversable(), $this->uow, $this->dm->getClassMetadata(User::class));
+        $iterator = new HydratingIterator($this->getTraversable(), $this->dm->getObjectLoader(), $this->dm->getClassMetadata(User::class));
 
         self::assertTrue($iterator->valid());
         self::assertSame(0, $iterator->key());
@@ -25,7 +25,7 @@ final class HydratingIteratorTest extends BaseTestCase
 
     public function testIteration(): void
     {
-        $iterator = new HydratingIterator($this->getTraversable(), $this->uow, $this->dm->getClassMetadata(User::class));
+        $iterator = new HydratingIterator($this->getTraversable(), $this->dm->getObjectLoader(), $this->dm->getClassMetadata(User::class));
 
         $expectedKey  = 0;
         $expectedHits = 1;
@@ -42,7 +42,7 @@ final class HydratingIteratorTest extends BaseTestCase
 
     public function testIterationWithEmptySet(): void
     {
-        $iterator = new HydratingIterator($this->getTraversable([]), $this->uow, $this->dm->getClassMetadata(User::class));
+        $iterator = new HydratingIterator($this->getTraversable([]), $this->dm->getObjectLoader(), $this->dm->getClassMetadata(User::class));
 
         $iterator->rewind();
         self::assertFalse($iterator->valid());

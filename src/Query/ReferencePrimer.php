@@ -47,15 +47,9 @@ final class ReferencePrimer
      */
     private DocumentManager $dm;
 
-    /**
-     * The UnitOfWork instance.
-     */
-    private UnitOfWork $uow;
-
-    public function __construct(DocumentManager $dm, UnitOfWork $uow)
+    public function __construct(DocumentManager $dm)
     {
-        $this->dm  = $dm;
-        $this->uow = $uow;
+        $this->dm = $dm;
     }
 
     /**
@@ -112,7 +106,7 @@ final class ReferencePrimer
                 continue;
             }
 
-            if ($mapping['type'] === ClassMetadata::ONE && $this->uow->isUninitializedObject($fieldValue)) {
+            if ($mapping['type'] === ClassMetadata::ONE && $this->dm->isUninitializedObject($fieldValue)) {
                 $refClass                                    = $this->dm->getClassMetadata($fieldValue::class);
                 $id                                          = $this->dm->getDocumentRegistry()->getDocumentIdentifier($fieldValue);
                 $groupedIds[$refClass->name][serialize($id)] = $id;
@@ -242,7 +236,7 @@ final class ReferencePrimer
 
             $document = $this->dm->getDocumentRegistry()->tryGetById($id, $class);
 
-            if ($document && ! $this->uow->isUninitializedObject($document)) {
+            if ($document && ! $this->dm->isUninitializedObject($document)) {
                 continue;
             }
 

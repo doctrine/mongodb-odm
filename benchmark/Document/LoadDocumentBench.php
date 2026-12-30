@@ -26,7 +26,7 @@ use function assert;
  * meant to isolate.
  *
  * Every subject here reads a document that was persisted in init(). Once a
- * managed document is already fully initialized, UnitOfWork::getOrCreateDocument()
+ * managed document is already fully initialized, ObjectLoader::getOrCreateDocument()
  * skips hydration entirely unless a refresh is requested, so a second
  * revolution against the same document would measure "driver round trip
  * plus skipped hydration" rather than a real load. Revs is therefore kept

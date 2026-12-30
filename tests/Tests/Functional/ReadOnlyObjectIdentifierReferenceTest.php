@@ -39,7 +39,7 @@ class ReadOnlyObjectIdentifierReferenceTest extends BaseTestCase
         assert($price instanceof ReadonlyUuidDailyPrice);
 
         $station = $price->station->getReferencedStation();
-        self::assertTrue($this->uow->isUninitializedObject($station));
+        self::assertTrue($this->dm->isUninitializedObject($station));
         self::assertEquals($uuid, $station->id);
         self::assertSame('Station', $station->name);
     }
@@ -55,7 +55,7 @@ class ReadOnlyObjectIdentifierReferenceTest extends BaseTestCase
         $document = $this->dm->getRepository(ReadonlyUuidDocumentWithReference::class)->findOneBy([]);
         assert($document instanceof ReadonlyUuidDocumentWithReference);
 
-        self::assertTrue($this->uow->isUninitializedObject($document->station));
+        self::assertTrue($this->dm->isUninitializedObject($document->station));
         self::assertEquals($station->id, $document->station->id);
         self::assertSame('Station', $document->station->name);
     }
@@ -71,7 +71,7 @@ class ReadOnlyObjectIdentifierReferenceTest extends BaseTestCase
         $document = $this->dm->getRepository(ReadonlyUuidDocumentWithReference::class)->findOneBy([]);
         assert($document instanceof ReadonlyUuidDocumentWithReference);
 
-        self::assertTrue($this->uow->isUninitializedObject($document->station));
+        self::assertTrue($this->dm->isUninitializedObject($document->station));
 
         $this->expectException(DocumentNotFoundException::class);
         self::assertSame('Station', $document->station->name);
@@ -88,7 +88,7 @@ class ReadOnlyObjectIdentifierReferenceTest extends BaseTestCase
         $referrer = $this->dm->getRepository(ReadonlyStringIdReferrer::class)->findOneBy([]);
         assert($referrer instanceof ReadonlyStringIdReferrer);
 
-        self::assertTrue($this->uow->isUninitializedObject($referrer->target));
+        self::assertTrue($this->dm->isUninitializedObject($referrer->target));
         self::assertSame('foo', $referrer->target->id);
         self::assertSame('Target', $referrer->target->name);
     }
@@ -104,7 +104,7 @@ class ReadOnlyObjectIdentifierReferenceTest extends BaseTestCase
         $referrer = $this->dm->getRepository(MutableUuidIdReferrer::class)->findOneBy([]);
         assert($referrer instanceof MutableUuidIdReferrer);
 
-        self::assertTrue($this->uow->isUninitializedObject($referrer->target));
+        self::assertTrue($this->dm->isUninitializedObject($referrer->target));
         self::assertEquals($target->id, $referrer->target->id);
         self::assertSame('Target', $referrer->target->name);
     }

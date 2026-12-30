@@ -181,7 +181,7 @@ class DetachedDocumentTest extends BaseTestCase
         $this->dm->clear();
 
         $proxy = $this->dm->getReference(CmsUser::class, $id);
-        self::assertTrue($this->dm->getUnitOfWork()->isUninitializedObject($proxy));
+        self::assertTrue($this->dm->isUninitializedObject($proxy));
 
         // Clear again so the proxy is detached (but still uninitialized) when merged.
         $this->dm->clear();
@@ -190,7 +190,7 @@ class DetachedDocumentTest extends BaseTestCase
 
         // doMerge() initializes an uninitialized $document before reading its
         // fields, so the original proxy is no longer uninitialized afterwards.
-        self::assertFalse($this->dm->getUnitOfWork()->isUninitializedObject($proxy));
+        self::assertFalse($this->dm->isUninitializedObject($proxy));
         self::assertSame('alcaeus', $merged->username);
     }
 

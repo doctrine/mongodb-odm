@@ -125,7 +125,7 @@ class ReferencesTest extends BaseTestCase
         $user    = $this->dm->find($user::class, $user->getId());
         $profile = $user->getProfileNotify();
         self::assertTrue(self::isLazyObject($profile));
-        self::assertTrue($this->uow->isUninitializedObject($profile));
+        self::assertTrue($this->dm->isUninitializedObject($profile));
 
         $user->getProfileNotify()->setLastName('Malarz');
         $this->dm->flush();
@@ -455,7 +455,7 @@ class ReferencesTest extends BaseTestCase
             'The "Doctrine\ODM\MongoDB\Tests\Functional\DocumentWithArrayId" document with identifier ' .
             '{"identifier":2} could not be found.',
         );
-        $this->uow->initializeObject($test->referenceOne);
+        $this->dm->initializeObject($test->referenceOne);
     }
 
     public function testDocumentNotFoundExceptionWithObjectId(): void
@@ -487,7 +487,7 @@ class ReferencesTest extends BaseTestCase
         $this->expectExceptionMessage(
             'The "Documents\Profile" document with identifier "abcdefabcdefabcdefabcdef" could not be found.',
         );
-        $this->uow->initializeObject($profile);
+        $this->dm->initializeObject($profile);
     }
 
     public function testDocumentNotFoundExceptionWithMongoBinDataId(): void
@@ -519,7 +519,7 @@ class ReferencesTest extends BaseTestCase
             'The "Doctrine\ODM\MongoDB\Tests\Functional\DocumentWithMongoBinDataId" document with identifier ' .
             '"testbindata" could not be found.',
         );
-        $this->uow->initializeObject($test->referenceOne);
+        $this->dm->initializeObject($test->referenceOne);
     }
 
     public function testDocumentNotFoundEvent(): void
@@ -556,7 +556,7 @@ class ReferencesTest extends BaseTestCase
         $this->dm->getEventManager()->addEventListener(Events::documentNotFound, new DocumentNotFoundListener($closure));
 
         self::assertTrue(self::isLazyObject($profile));
-        $this->uow->initializeObject($profile);
+        $this->dm->initializeObject($profile);
     }
 }
 

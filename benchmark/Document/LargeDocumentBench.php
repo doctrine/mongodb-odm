@@ -37,7 +37,7 @@ use const JSON_THROW_ON_ERROR;
  * with HydrateDocumentBench. The load subjects read a fixed, already
  * persisted document, so (as in LoadDocumentBench) they're pinned to a
  * single, un-warmed-up revolution per iteration to avoid
- * UnitOfWork::getOrCreateDocument() silently skipping hydration on repeat
+ * ObjectLoader::getOrCreateDocument() silently skipping hydration on repeat
  * loads of the same document.
  */
 #[BeforeMethods(['initDocumentManager', 'clearDatabase', 'init'])]

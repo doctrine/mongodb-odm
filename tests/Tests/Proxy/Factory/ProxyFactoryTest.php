@@ -55,7 +55,7 @@ class ProxyFactoryTest extends UnitTestCase
         $this->dm->getEventManager()->addEventListener(Events::documentNotFound, new DocumentNotFoundListener($closure));
 
         try {
-            $this->uow->initializeObject($proxy);
+            $this->dm->initializeObject($proxy);
             self::fail('An exception should have been thrown');
         } catch (LockException $exception) {
             self::assertInstanceOf(LockException::class, $exception);
@@ -63,7 +63,7 @@ class ProxyFactoryTest extends UnitTestCase
 
         $uow->computeChangeSets();
 
-        self::assertTrue($this->uow->isUninitializedObject($proxy), 'Proxy should not be initialized');
+        self::assertTrue($this->dm->isUninitializedObject($proxy), 'Proxy should not be initialized');
     }
 
     public function tearDown(): void

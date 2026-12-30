@@ -6,6 +6,7 @@ namespace Doctrine\ODM\MongoDB;
 
 use Doctrine\Common\EventManager;
 use Doctrine\ODM\MongoDB\Hydrator\HydratorFactory;
+use Doctrine\ODM\MongoDB\Hydrator\ObjectLoader;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadataFactoryInterface;
 use Doctrine\ODM\MongoDB\Mapping\MappingException;
@@ -147,6 +148,8 @@ class DocumentManager implements ObjectManager
 
     private readonly PersisterRegistry $persisterRegistry;
 
+    private readonly ObjectLoader $objectLoader;
+
     private ?TypeGuesser $typeGuesser = null;
 
     /**
@@ -205,9 +208,10 @@ class DocumentManager implements ObjectManager
             $this->config->getAutoGenerateHydratorClasses(),
         );
 
-        $this->unitOfWork = new UnitOfWork($this, $this->eventManager, $this->hydratorFactory);
+        $this->unitOfWork = new UnitOfWork($this, $this->eventManager);
 
         $this->persisterRegistry = new PersisterRegistry($this, $this->unitOfWork, $this->hydratorFactory);
+        $this->objectLoader      = new ObjectLoader($this, $this->unitOfWork, $this->hydratorFactory, $this->eventManager);
 
         $this->schemaManager = new SchemaManager($this, $this->metadataFactory);
         $this->proxyFactory  = match (true) {
@@ -282,7 +286,7 @@ class DocumentManager implements ObjectManager
      */
     public function initializeObject($obj): void
     {
-        $this->unitOfWork->initializeObject($obj);
+        $this->objectLoader->initializeObject($obj);
     }
 
     /**
@@ -294,7 +298,7 @@ class DocumentManager implements ObjectManager
             return false;
         }
 
-        return $this->unitOfWork->isUninitializedObject($obj);
+        return $this->objectLoader->isUninitializedObject($obj);
     }
 
     /**
@@ -666,6 +670,27 @@ class DocumentManager implements ObjectManager
     }
 
     /**
+     * Turns data as stored in the database into a document, for example the
+     * result of a query run with the driver. Unless the data has no identifier
+     * to manage it by, the document is managed by this DocumentManager. If it
+     * already is, the existing instance is returned and keeps its values,
+     * except when the refresh hint is given.
+     *
+     * @param class-string<T>      $className
+     * @param array<string, mixed> $data
+     * @param array<int, mixed>    $hints     Query hints, see the constants in {@see Query\Query}
+     * @param T|null               $document  An instance to hydrate instead of creating one
+     *
+     * @return T
+     *
+     * @template T of object
+     */
+    public function getOrCreateDocument(string $className, array $data, array &$hints = [], ?object $document = null): object
+    {
+        return $this->objectLoader->getOrCreateDocument($className, $data, $hints, $document);
+    }
+
+    /**
      * Gets a partial reference to the document identified by the given type and identifier
      * without actually loading it, if the document is not yet loaded.
      *
@@ -744,6 +769,12 @@ class DocumentManager implements ObjectManager
         }
 
         $this->unitOfWork->clear($objectName);
+    }
+
+    /** @internal */
+    public function getObjectLoader(): ObjectLoader
+    {
+        return $this->objectLoader;
     }
 
     /** @internal */
