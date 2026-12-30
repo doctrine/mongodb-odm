@@ -201,6 +201,8 @@ abstract class BaseTestCase extends UnitTestCase
         int $errorCode = 192, // FailPointEnabled
         ?array $errorLabels = null,
         int $skip = 0,
+        bool $closeConnection = false,
+        bool $writeConcernError = false,
     ): void {
         try {
             $this->dm->getClient()->getManager()->executeCommand(
@@ -209,11 +211,15 @@ abstract class BaseTestCase extends UnitTestCase
                     'configureFailPoint' => 'failCommand',
                     // When skipping commands, every later one fails until the fail point is disabled
                     'mode'               => $skip ? ['skip' => $skip] : ['times' => $times],
-                    'data' => [
-                        'errorCode' => $errorCode,
-                        'errorLabels' => $errorLabels ?? ($transient ? ['TransientTransactionError'] : []),
-                        'failCommands' => [$failCommand],
-                    ],
+                    'data' => ['failCommands' => [$failCommand]] + match (true) {
+                        $closeConnection => ['closeConnection' => true],
+                        // The write is applied, but the server reports that it may not last
+                        $writeConcernError => ['writeConcernError' => ['code' => 64, 'errmsg' => 'waiting for replication timed out']],
+                        default => [
+                            'errorCode' => $errorCode,
+                            'errorLabels' => $errorLabels ?? ($transient ? ['TransientTransactionError'] : []),
+                        ],
+                    },
                 ]),
             );
             $this->disableFailPoints = true;

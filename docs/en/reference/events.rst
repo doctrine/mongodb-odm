@@ -190,6 +190,9 @@ the life-time of their registered documents.
    collection has been initialized (loaded) and before new elements
    are re-added to it.
 
+The ``post*`` events of write operations are only dispatched for documents that were written. See
+:doc:`Flushing Again After a Failure <transactions-and-concurrency>` for what happens when ``flush`` fails.
+
 You can access the Event constants from the ``Events`` class in the
 ODM package.
 

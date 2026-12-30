@@ -31,6 +31,34 @@ changed, for anyone calling it directly despite the annotation:
   replacing it with `[]` — so `isset()`-style checks against the internal
   changeset map now see it as absent afterwards rather than present-but-empty.
 
+## Flushing again after a failed flush
+
+The `DocumentManager` stays usable after `flush()` throws, and several ways of
+losing or repeating writes in a subsequent `flush()` have been fixed. See
+"Flushing Again After a Failure" in the transactions and concurrency
+documentation. If you relied on the previous behavior, note these changes:
+
+- Without a transaction, `flush()` no longer sends the writes that an earlier,
+  failed `flush()` already applied. Previously, this could apply increments
+  twice, or fail every later `flush()` with a duplicate key error. Those
+  documents don't dispatch their `post*` events a second time.
+- Documents inserted or upserted before a failing one now dispatch `postPersist`
+  during the failed `flush()`.
+- Writes of atomic and `set`-strategy collections that failed are now sent by the
+  next `flush()`. Previously, they were silently dropped.
+- With a transaction, version fields and pending collection changes are restored
+  when the transaction is retried or not committed.
+- When it is unknown whether a write was applied, for example after a lost
+  connection, the next `flush()` throws the new `DocumentsNeedRefreshException`
+  until the affected documents are refreshed or detached. Previously, the write
+  was sent again. Deletions, updates of versioned documents, and writes that only
+  set fields, remove fields or add to a set are still sent again.
+- `refresh()` on a document that a failed `flush()` left with pending writes now
+  discards all of them, including collection changes. Previously, some could be
+  written by the next `flush()`, undoing what another process had written.
+- A versioned or lockable document that was already deleted by a write with an
+  unknown outcome no longer causes a `LockException` on every later `flush()`.
+
 ## `PersistenceBuilder` no longer unschedules collections
 
 Preparing a value with `PersistenceBuilder` (`@internal`) no longer unschedules

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Doctrine\ODM\MongoDB\Tests\Functional\Flush;
 
 use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\ODM\MongoDB\DocumentsNeedRefreshException;
 use Doctrine\ODM\MongoDB\LockException;
 use Documents\ForumUser;
 use Documents\Group;
@@ -12,17 +13,17 @@ use Documents\Phonenumber;
 use Documents\User;
 use Documents\VersionedUser;
 use MongoDB\BSON\ObjectId;
+use MongoDB\Driver\Exception\BulkWriteException;
 
 /**
  * Without a transaction, writes made before the failing one stay in the
- * database, but the DocumentManager still considers them pending. Behaviour
- * marked as wrong is recorded here so that any change to it is deliberate.
+ * database, so the next flush must not send them again.
  */
 class NonTransactionalFlushFailureTest extends FlushFailureTestCase
 {
     protected static bool $allowsTransactions = false;
 
-    public function testPartiallyFailedInsertIsNotRecoverable(): void
+    public function testPartiallyFailedInsertIsCompletedByNextFlush(): void
     {
         $this->dm->getDocumentCollection(ForumUser::class)->createIndex(['username' => 1], ['unique' => true]);
 
@@ -37,14 +38,37 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
         self::assertSame(1, $this->countDocuments(ForumUser::class));
 
         $duplicate->username = 'GromNaN';
+        $this->dm->flush();
 
-        // Wrong behaviour: the document that was written is inserted again
-        $exception = $this->assertFlushFails();
-        self::assertStringContainsString('_id_', $exception->getMessage());
-        self::assertSame(1, $this->countDocuments(ForumUser::class));
+        self::assertSame(3, $this->countDocuments(ForumUser::class));
+        $this->assertNothingLeftToFlush();
     }
 
-    public function testPartiallyFailedInsertWithEmbeddedDocumentIsNotRecoverable(): void
+    public function testPartiallyFailedUnorderedInsertIsCompletedByNextFlush(): void
+    {
+        $this->dm->getDocumentCollection(ForumUser::class)->createIndex(['username' => 1], ['unique' => true]);
+
+        $duplicate = $this->createForumUser('alcaeus');
+        $this->dm->persist($this->createForumUser('alcaeus'));
+        $this->dm->persist($duplicate);
+        $this->dm->persist($this->createForumUser('jmikola'));
+
+        try {
+            $this->dm->flush(['ordered' => false]);
+            self::fail('Expected exception when flushing');
+        } catch (BulkWriteException) {
+        }
+
+        self::assertSame(2, $this->countDocuments(ForumUser::class));
+
+        $duplicate->username = 'GromNaN';
+        $this->dm->flush();
+
+        self::assertSame(3, $this->countDocuments(ForumUser::class));
+        $this->assertNothingLeftToFlush();
+    }
+
+    public function testPartiallyFailedInsertWithEmbeddedDocumentIsCompletedByNextFlush(): void
     {
         $this->dm->getDocumentCollection(User::class)->createIndex(['username' => 1], ['unique' => true]);
 
@@ -61,14 +85,13 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
         self::assertSame(1, $this->countDocuments(User::class, ['address.city' => 'Olching']));
 
         $users[1]->setUsername('jmikola');
+        $this->dm->flush();
 
-        // Wrong behaviour: the document that was written is inserted again
-        $exception = $this->assertFlushFails();
-        self::assertStringContainsString('_id_', $exception->getMessage());
-        self::assertSame(1, $this->countDocuments(User::class));
+        self::assertSame(2, $this->countDocuments(User::class, ['address.city' => 'Olching']));
+        $this->assertNothingLeftToFlush();
     }
 
-    public function testPartiallyFailedUpdateRepeatsSuccessfulUpdates(): void
+    public function testPartiallyFailedUpdateIsCompletedByNextFlush(): void
     {
         [$first, $second] = $this->persistUsers('alcaeus', 'jmikola');
 
@@ -83,13 +106,11 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
 
         $this->dm->flush();
 
-        // Wrong behaviour: the increment of the written document is applied again
-        self::assertSame(1, $this->countDocuments(User::class, ['count' => 10]));
-        self::assertSame(1, $this->countDocuments(User::class, ['count' => 5]));
+        self::assertSame(2, $this->countDocuments(User::class, ['count' => 5]));
         $this->assertNothingLeftToFlush();
     }
 
-    public function testPartiallyFailedUpsertRepeatsSuccessfulUpserts(): void
+    public function testPartiallyFailedUpsertIsCompletedByNextFlush(): void
     {
         foreach (['alcaeus', 'jmikola'] as $username) {
             $user = new User();
@@ -107,9 +128,7 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
 
         $this->dm->flush();
 
-        // Wrong behaviour: the increment of the written document is applied again
-        self::assertSame(1, $this->countDocuments(User::class, ['count' => 10]));
-        self::assertSame(1, $this->countDocuments(User::class, ['count' => 5]));
+        self::assertSame(2, $this->countDocuments(User::class, ['count' => 5]));
         $this->assertNothingLeftToFlush();
     }
 
@@ -133,7 +152,7 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
         $this->assertNothingLeftToFlush();
     }
 
-    public function testFailedCollectionWriteAfterUpdateRepeatsTheUpdate(): void
+    public function testFailedCollectionWriteAfterUpdateIsCompletedByNextFlush(): void
     {
         [$user] = $this->persistUsers('alcaeus');
 
@@ -150,8 +169,7 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
 
         $this->dm->flush();
 
-        // Wrong behaviour: the increment is applied again
-        self::assertSame(1, $this->countDocuments(User::class, ['count' => 10, 'phonenumbers' => ['$size' => 1]]));
+        self::assertSame(1, $this->countDocuments(User::class, ['count' => 5, 'phonenumbers' => ['$size' => 1]]));
         $this->assertNothingLeftToFlush();
     }
 
@@ -173,7 +191,7 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
         $this->assertNothingLeftToFlush();
     }
 
-    public function testFailedCollectionWriteAfterInsertIsNotRecoverable(): void
+    public function testFailedCollectionWriteAfterInsertIsCompletedByNextFlush(): void
     {
         $user = new User();
         $user->setUsername('alcaeus');
@@ -186,13 +204,13 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
 
         self::assertSame(1, $this->countDocuments(User::class));
 
-        // Wrong behaviour: the document that was written is inserted again
-        $exception = $this->assertFlushFails();
-        self::assertStringContainsString('_id_', $exception->getMessage());
-        self::assertSame(0, $this->countDocuments(User::class, ['uniqueGroups' => ['$exists' => true]]));
+        $this->dm->flush();
+
+        self::assertSame(1, $this->countDocuments(User::class, ['uniqueGroups' => ['$size' => 1]]));
+        $this->assertNothingLeftToFlush();
     }
 
-    public function testLockFailureRepeatsEarlierUpdates(): void
+    public function testLockFailureKeepsEarlierUpdatesAndCanBeResolved(): void
     {
         $first  = new VersionedUser();
         $second = new VersionedUser();
@@ -215,10 +233,118 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
         $this->dm->detach($second);
         $this->dm->flush();
 
-        // Wrong behaviour: the written document is updated again, bumping its version
-        self::assertSame(3, $first->getVersion());
+        self::assertSame(2, $first->getVersion());
         self::assertSame(1, $this->countDocuments(VersionedUser::class, ['username' => 'jmikola']));
         $this->assertNothingLeftToFlush();
+    }
+
+    public function testUnwrittenInsertWithUnknownOutcomeIsSentAfterRefresh(): void
+    {
+        $user = $this->createForumUser('alcaeus');
+        $this->dm->persist($user);
+
+        $this->createFailPoint('insert', times: 2, closeConnection: true);
+        $this->assertFlushFails();
+        $this->disableFailPoints();
+
+        $exception = $this->assertFlushFails(DocumentsNeedRefreshException::class);
+        self::assertInstanceOf(DocumentsNeedRefreshException::class, $exception);
+        self::assertSame([$user], $exception->getDocuments());
+
+        $this->dm->refresh($user);
+        $this->dm->flush();
+
+        self::assertSame(1, $this->countDocuments(ForumUser::class));
+        $this->assertNothingLeftToFlush();
+    }
+
+    public function testWrittenInsertWithUnknownOutcomeIsNotSentAgainAfterRefresh(): void
+    {
+        $user = $this->createForumUser('alcaeus');
+        $this->dm->persist($user);
+
+        $this->failWithWriteConcernError('insert');
+        $this->assertFlushFails();
+        $this->assertFlushFails(DocumentsNeedRefreshException::class);
+
+        $this->dm->refresh($user);
+
+        self::assertSame(1, $this->countDocuments(ForumUser::class));
+        $this->assertNothingLeftToFlush();
+    }
+
+    public function testRefreshResolvesUpdateWithUnknownOutcome(): void
+    {
+        [$user] = $this->persistUsers('alcaeus');
+        $user->setCount(5);
+
+        $this->failWithWriteConcernError('update');
+        $this->assertFlushFails();
+        $this->assertFlushFails(DocumentsNeedRefreshException::class);
+
+        $this->dm->refresh($user);
+
+        self::assertSame(5, $user->getCount());
+        $this->assertNothingLeftToFlush();
+        self::assertSame(1, $this->countDocuments(User::class, ['count' => 5]));
+    }
+
+    public function testDetachingDocumentWithUnknownOutcomeAllowsFlushingOthers(): void
+    {
+        [$first, $second] = $this->persistUsers('alcaeus', 'jmikola');
+        $first->setCount(5);
+        $second->setCount(5);
+
+        $this->createFailPoint('update', times: 2, closeConnection: true);
+        $this->assertFlushFails();
+        $this->disableFailPoints();
+
+        $this->dm->detach($first);
+        $this->dm->flush();
+
+        self::assertSame(1, $this->countDocuments(User::class, ['username' => 'jmikola', 'count' => 5]));
+        self::assertSame(0, $this->countDocuments(User::class, ['username' => 'alcaeus', 'count' => 5]));
+    }
+
+    public function testPartiallyWrittenCollectionRequiresRefresh(): void
+    {
+        $user = new User();
+        $user->setUsername('alcaeus');
+        $user->setUniqueGroups(new ArrayCollection([new Group('admins'), new Group('users')]));
+        $this->dm->persist($user);
+        $this->dm->flush();
+
+        $user->getUniqueGroups()->remove(0);
+
+        // Removing an element takes an $unset and a $pull
+        $this->createFailPoint('update', skip: 1);
+        $this->assertFlushFails();
+        $this->disableFailPoints();
+
+        $this->assertFlushFails(DocumentsNeedRefreshException::class);
+
+        $this->dm->refresh($user);
+        $this->assertNothingLeftToFlush();
+    }
+
+    public function testDeleteWithUnknownOutcomeIsSentAgain(): void
+    {
+        [$user] = $this->persistUsers('alcaeus');
+        $this->dm->remove($user);
+
+        $this->createFailPoint('delete', times: 2, closeConnection: true);
+        $this->assertFlushFails();
+        $this->disableFailPoints();
+
+        $this->dm->flush();
+
+        self::assertSame(0, $this->countDocuments(User::class));
+    }
+
+    private function failWithWriteConcernError(string $command): void
+    {
+        // The write is applied, but the server reports that it may not last
+        $this->createFailPoint($command, writeConcernError: true);
     }
 
     /** @return list<User> */

@@ -75,6 +75,8 @@ $dm->flush(['withTransaction' => true]); // or false, per-call override
 
 Transactions only wrap writes inside `flush()`; manual queries need the driver's own mechanism. Lifecycle events during a transactional flush expose a `Session` that must be passed to any query run from a listener — listeners fire only on the first attempt, not on retries.
 
+**After a failed `flush()`** (2.19+) the manager stays usable: the next `flush()` sends only what was not written. If the outcome is unknown (lost connection, write concern error, unknown commit result, partially written collection), it throws `DocumentsNeedRefreshException` instead; `refresh()` or `detach()` each of `$exception->getDocuments()`. `refresh()` discards that document's pending changes, so reapply any still needed. Deletions, writes that only `$set`/`$unset`/`$addToSet` (not on lockable documents) and updates of `#[Version]` documents are just sent again (an already applied versioned update then throws `LockException`). Versioning guards updates, not deletes.
+
 **Optimistic locking** — `#[Version]` (root documents only; `int`/`decimal128`/`date`/`date_immutable`/`object_id`):
 
 ```php

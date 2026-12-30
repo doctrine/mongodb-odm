@@ -8,6 +8,7 @@ use Doctrine\ODM\MongoDB\DocumentManager;
 use Doctrine\ODM\MongoDB\Hydrator\HydratorFactory;
 use Doctrine\ODM\MongoDB\LockException;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
+use Doctrine\ODM\MongoDB\Persisters\Write\WriteOutcome;
 use Doctrine\ODM\MongoDB\Query\CriteriaMerger;
 use Doctrine\ODM\MongoDB\Query\CriteriaPreparer;
 use Doctrine\ODM\MongoDB\Types\Versionable;
@@ -17,12 +18,19 @@ use MongoDB\Driver\Exception\BulkWriteException;
 use MongoDB\Driver\Exception\Exception as DriverException;
 use MongoDB\Driver\Session;
 use MongoDB\Driver\WriteConcern;
+use MongoDB\Driver\WriteError;
 use MongoDB\GridFS\Bucket;
+use MongoDB\GridFS\Exception\FileNotFoundException;
 use stdClass;
 
+use function array_diff_key;
+use function array_flip;
 use function array_key_exists;
 use function array_keys;
+use function array_map;
 use function array_merge;
+use function array_slice;
+use function array_values;
 use function assert;
 use function spl_object_id;
 use function strpos;
@@ -208,23 +216,64 @@ final class DocumentPersister
         }
 
         try {
-            assert($this->collection instanceof Collection);
-            $this->collection->insertMany($inserts, $options);
-        } catch (DriverException $e) {
+            try {
+                assert($this->collection instanceof Collection);
+                $this->collection->insertMany($inserts, $options);
+            } catch (DriverException $e) {
+                $this->recordFailedInserts($e, $options);
+
+                throw $e;
+            }
+
+            foreach ($this->queuedInserts as $document) {
+                $this->uow->recordWrite($document, false);
+            }
+
+            /* All collections except for ones using addToSet have already been
+             * saved. We have left these to be handled separately to avoid checking
+             * collection for uniqueness on PHP side.
+             */
+            foreach ($this->queuedInserts as $document) {
+                $this->handleCollections($document, $options);
+                $this->uow->recordWrite($document, true);
+            }
+        } finally {
             $this->queuedInserts = [];
+        }
+    }
 
-            throw $e;
+    /** @param array<string, mixed> $options */
+    private function recordFailedInserts(DriverException $exception, array $options): void
+    {
+        $documents = array_values($this->queuedInserts);
+
+        if (WriteOutcome::isUnknown($exception)) {
+            foreach ($documents as $document) {
+                $this->uow->recordUnknownWrite($document);
+            }
+
+            return;
         }
 
-        /* All collections except for ones using addToSet have already been
-         * saved. We have left these to be handled separately to avoid checking
-         * collection for uniqueness on PHP side.
-         */
-        foreach ($this->queuedInserts as $document) {
-            $this->handleCollections($document, $options);
+        if (! $exception instanceof BulkWriteException) {
+            return;
         }
 
-        $this->queuedInserts = [];
+        $result = $exception->getWriteResult();
+
+        if ($options['ordered'] ?? true) {
+            // Ordered inserts stop at the first failure
+            $written = array_slice($documents, 0, $result->getInsertedCount());
+        } elseif ($result->getWriteErrors()) {
+            $failed  = array_map(static fn (WriteError $error) => $error->getIndex(), $result->getWriteErrors());
+            $written = array_diff_key($documents, array_flip($failed));
+        } else {
+            return;
+        }
+
+        foreach ($written as $document) {
+            $this->uow->recordWrite($document, false);
+        }
     }
 
     /**
@@ -243,17 +292,27 @@ final class DocumentPersister
         }
 
         $options = $this->getWriteOptions($options);
-        foreach ($this->queuedUpserts as $oid => $document) {
-            try {
+        try {
+            foreach ($this->queuedUpserts as $oid => $document) {
                 $this->executeUpsert($document, $options);
-                $this->handleCollections($document, $options);
-                unset($this->queuedUpserts[$oid]);
-            } catch (BulkWriteException $e) {
-                unset($this->queuedUpserts[$oid]);
 
-                throw $e;
+                $this->uow->recordWrite($document, false);
+                $this->handleCollections($document, $options);
+                $this->uow->recordWrite($document, true);
+                unset($this->queuedUpserts[$oid]);
             }
+        } finally {
+            $this->queuedUpserts = [];
         }
+    }
+
+    private function recordFailedWrite(object $document, BulkWriteException $exception): void
+    {
+        if (! WriteOutcome::isUnknown($exception)) {
+            return;
+        }
+
+        $this->uow->recordUnknownWrite($document);
     }
 
     /**
@@ -318,16 +377,23 @@ final class DocumentPersister
 
         assert($this->collection instanceof Collection);
         try {
-            $this->collection->updateOne($criteria, $data, $options);
+            try {
+                $this->collection->updateOne($criteria, $data, $options);
+            } catch (BulkWriteException $e) {
+                if (empty($retry) || strpos($e->getMessage(), 'Mod on _id not allowed') === false) {
+                    throw $e;
+                }
 
-            return;
-        } catch (BulkWriteException $e) {
-            if (empty($retry) || strpos($e->getMessage(), 'Mod on _id not allowed') === false) {
-                throw $e;
+                $this->collection->updateOne($criteria, ['$set' => new stdClass()], $options);
             }
-        }
+        } catch (BulkWriteException $e) {
+            // An upsert does not check the version, so repeating it could overwrite a newer one
+            if ($this->class->isVersioned || ! WriteOutcome::canRepeat($data)) {
+                $this->recordFailedWrite($document, $e);
+            }
 
-        $this->collection->updateOne($criteria, ['$set' => new stdClass()], $options);
+            throw $e;
+        }
     }
 
     /**
@@ -382,7 +448,17 @@ final class DocumentPersister
             $options = $this->getWriteOptions($options);
 
             assert($this->collection instanceof Collection);
-            $result = $this->collection->updateOne($query, $update, $options);
+            try {
+                $result = $this->collection->updateOne($query, $update, $options);
+            } catch (BulkWriteException $e) {
+                // The lock check needs the write to modify the document, which a repeated one does not
+                $canRepeat = ! $this->class->isLockable && WriteOutcome::canRepeat($update);
+                if (! $canRepeat && ! $this->uow->isSafeToResend($document)) {
+                    $this->recordFailedWrite($document, $e);
+                }
+
+                throw $e;
+            }
 
             if (($this->class->isVersioned || $this->class->isLockable) && $result->getModifiedCount() !== 1) {
                 throw LockException::lockFailed($document);
@@ -391,9 +467,12 @@ final class DocumentPersister
             if ($this->class->isVersioned) {
                 $this->setVersion($document, $nextVersion);
             }
+
+            $this->uow->recordWrite($document, false);
         }
 
         $this->handleCollections($document, $options);
+        $this->uow->recordWrite($document, true);
     }
 
     /**
@@ -409,7 +488,17 @@ final class DocumentPersister
             $documentIdentifier = $this->dm->getDocumentRegistry()->getDocumentIdentifier($document);
             $databaseIdentifier = $this->class->getDatabaseIdentifierValue($documentIdentifier);
 
-            $this->bucket->delete($databaseIdentifier);
+            try {
+                $this->bucket->delete($databaseIdentifier);
+            } catch (FileNotFoundException $e) {
+                if (! $this->uow->isExistenceUnconfirmed($document)) {
+                    throw $e;
+                }
+            } catch (BulkWriteException $e) {
+                $this->recordFailedDeletion($document, $e);
+
+                throw $e;
+            }
 
             return;
         }
@@ -423,11 +512,33 @@ final class DocumentPersister
         $options = $this->getWriteOptions($options);
 
         assert($this->collection instanceof Collection);
-        $result = $this->collection->deleteOne($query, $options);
+        try {
+            $result = $this->collection->deleteOne($query, $options);
+        } catch (BulkWriteException $e) {
+            $this->recordFailedDeletion($document, $e);
 
-        if (($this->class->isVersioned || $this->class->isLockable) && ! $result->getDeletedCount()) {
-            throw LockException::lockFailed($document);
+            throw $e;
         }
+
+        if ((! $this->class->isVersioned && ! $this->class->isLockable) || $result->getDeletedCount()) {
+            return;
+        }
+
+        // Nothing to delete is expected if an earlier write may have done it already
+        if ($this->uow->isExistenceUnconfirmed($document) && ! $this->getDocumentLoader()->exists($document)) {
+            return;
+        }
+
+        throw LockException::lockFailed($document);
+    }
+
+    private function recordFailedDeletion(object $document, BulkWriteException $exception): void
+    {
+        if (! WriteOutcome::isUnknown($exception)) {
+            return;
+        }
+
+        $this->uow->recordUnknownDeletion($document);
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Doctrine\ODM\MongoDB\Tests\Functional\Flush;
 
 use Doctrine\ODM\MongoDB\Configuration;
+use Doctrine\ODM\MongoDB\DocumentsNeedRefreshException;
 use Documents\Book;
 use Documents\Chapter;
 use Documents\ForumUser;
@@ -317,6 +318,9 @@ class TransactionalFlushFailureTest extends FlushFailureTestCase
             $this->dm->getDocumentCollection(ForumUser::class)->countDocuments(),
         );
 
+        // The commit result is unknown, so the database has to be asked first
+        $this->assertFlushFails(DocumentsNeedRefreshException::class);
+        $this->dm->refresh($user);
         $this->dm->flush();
 
         self::assertSame(1, $this->countDocuments(ForumUser::class));

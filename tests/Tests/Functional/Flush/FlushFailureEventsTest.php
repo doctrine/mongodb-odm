@@ -78,8 +78,25 @@ class FlushFailureEventsTest extends BaseTestCase
         $this->events = [];
         $this->dm->flush();
 
-        // Wrong behaviour: postUpdate is fired a second time for the first user
-        self::assertSame(2, $this->countEvents(Events::postUpdate));
+        // Only the second user is left to update
+        self::assertSame(1, $this->countEvents(Events::postUpdate));
+    }
+
+    public function testDocumentsInsertedBeforeFailingOneGetPostPersist(): void
+    {
+        $this->useTransactions(false);
+        $this->dm->getDocumentCollection(ForumUser::class)->createIndex(['username' => 1], ['unique' => true]);
+        $this->recordEvents();
+
+        foreach (['alcaeus', 'alcaeus'] as $username) {
+            $user           = new ForumUser();
+            $user->username = $username;
+            $this->dm->persist($user);
+        }
+
+        $this->assertFlushFails();
+
+        self::assertSame(1, $this->countEvents(Events::postPersist));
     }
 
     public function testPreUpdateChangeIsKeptWhenTransactionIsRetried(): void
