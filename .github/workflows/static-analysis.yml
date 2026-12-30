@@ -3,9 +3,9 @@ name: "Static Analysis"
 
 on:
   pull_request:
+  push:
     branches:
       - "*.x"
-  push:
 
 jobs:
   static-analysis-phpstan:

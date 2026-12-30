@@ -2,9 +2,9 @@ name: "Performance tests"
 
 on:
   pull_request:
+  push:
     branches:
       - "*.x"
-  push:
 
 jobs:
   performance-tests:
