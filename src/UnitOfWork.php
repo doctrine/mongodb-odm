@@ -40,9 +40,11 @@ use Throwable;
 use UnexpectedValueException;
 
 use function array_diff_key;
+use function array_fill_keys;
 use function array_filter;
 use function array_intersect_key;
 use function array_key_exists;
+use function array_keys;
 use function array_merge;
 use function array_reverse;
 use function array_values;
@@ -276,11 +278,33 @@ final class UnitOfWork implements PropertyChangedListener
     private array $transactionWrites = [];
 
     /**
+     * Collections of each document that were unscheduled for a write that has
+     * not succeeded yet, along with whether they were to be deleted.
+     *
+     * @var array<int, list<array{PersistentCollectionInterface<array-key, object>, bool}>>
+     */
+    private array $unconfirmedCollections = [];
+
+    /**
      * Documents for which it is unknown whether a write was applied.
      *
      * @var array<int, object>
      */
     private array $documentsNeedingRefresh = [];
+
+    /**
+     * Removed documents for which it is unknown whether they still exist.
+     *
+     * @var array<int, object>
+     */
+    private array $unconfirmedRemovals = [];
+
+    /**
+     * Documents that a failed flush left with pending writes.
+     *
+     * @var array<int, true>
+     */
+    private array $interruptedDocuments = [];
 
     private readonly ChangeSetComputer $changeSetComputer;
 
@@ -495,10 +519,18 @@ final class UnitOfWork implements PropertyChangedListener
             $this->visitedCollections           =
             $this->scheduledForSynchronization  =
             $this->orphanRemovals               =
+            $this->documentsNeedingRefresh      =
+            $this->unconfirmedRemovals          =
+            $this->interruptedDocuments         =
             $this->hasScheduledCollections      = [];
         } catch (Throwable $e) {
-            // Forget what was written, so that the next flush doesn't send it again
+            // Keep what was not written pending, and forget what was, so that
+            // the next flush sends exactly the former
+            $this->restoreUnconfirmedCollections();
             $this->settleAppliedWrites();
+            $this->interruptedDocuments += array_fill_keys(array_keys(
+                $this->scheduledDocumentUpdates + $this->scheduledDocumentUpserts + $this->hasScheduledCollections,
+            ), true);
 
             throw $e;
         } finally {
@@ -517,6 +549,7 @@ final class UnitOfWork implements PropertyChangedListener
     public function recordWrite(object $document, bool $complete): void
     {
         $oid = spl_object_id($document);
+        unset($this->unconfirmedCollections[$oid]);
 
         if ($this->isCommittingTransaction) {
             $this->transactionWrites[$oid] = $document;
@@ -543,6 +576,7 @@ final class UnitOfWork implements PropertyChangedListener
     public function recordCollectionWrite(object $document): void
     {
         $oid = spl_object_id($document);
+        unset($this->unconfirmedCollections[$oid]);
 
         if ($this->isCommittingTransaction) {
             $this->transactionWrites[$oid] = $document;
@@ -568,9 +602,41 @@ final class UnitOfWork implements PropertyChangedListener
         $this->documentsNeedingRefresh[spl_object_id($document)] = $document;
     }
 
+    /**
+     * Whether an update of the document can be sent again without knowing if
+     * it was applied: the version check makes it fail if it was.
+     *
+     * @internal
+     */
+    public function isSafeToResend(object $document): bool
+    {
+        return $this->isScheduledForUpdate($document)
+            && $this->dm->getClassMetadata($document::class)->isVersioned;
+    }
+
+    /** @internal */
+    public function recordUnknownDeletion(object $document): void
+    {
+        if ($this->isCommittingTransaction) {
+            return;
+        }
+
+        $this->unconfirmedRemovals[spl_object_id($document)] = $document;
+    }
+
+    /**
+     * Whether the document is being removed without knowing if it still exists.
+     *
+     * @internal
+     */
+    public function isExistenceUnconfirmed(object $document): bool
+    {
+        return isset($this->unconfirmedRemovals[spl_object_id($document)]);
+    }
+
     private function resetWriteOutcomes(): void
     {
-        $this->appliedWrites = $this->appliedDeletions = $this->partialCollectionWrites = $this->transactionWrites = [];
+        $this->appliedWrites = $this->appliedDeletions = $this->partialCollectionWrites = $this->transactionWrites = $this->unconfirmedCollections = [];
     }
 
     private function settleAppliedWrites(): void
@@ -582,6 +648,7 @@ final class UnitOfWork implements PropertyChangedListener
         foreach ($this->appliedDeletions as $oid => $document) {
             unset(
                 $this->scheduledDocumentDeletions[$oid],
+                $this->orphanRemovals[$oid],
                 $this->hasScheduledCollections[$oid],
                 $this->visitedCollections[$oid],
                 $this->documentChangeSets[$document],
@@ -665,33 +732,6 @@ final class UnitOfWork implements PropertyChangedListener
         if ($documents) {
             throw new DocumentsNeedRefreshException($documents);
         }
-    }
-
-    /**
-     * Refreshing resolves a write with an unknown outcome: the database tells
-     * what was applied, and whatever was pending for the document is dropped.
-     */
-    private function refreshAfterUnknownWrite(object $document): bool
-    {
-        $oid = spl_object_id($document);
-
-        try {
-            $this->getDocumentLoader($document::class)->refresh($document);
-        } catch (MongoDBException $e) {
-            if (! $this->isScheduledForInsert($document) && ! $this->isScheduledForUpsert($document)) {
-                throw $e;
-            }
-
-            // The document was not inserted, so the next flush does that
-            unset($this->documentsNeedingRefresh[$oid]);
-
-            return false;
-        }
-
-        $this->settleWrite($document, true);
-        unset($this->documentsNeedingRefresh[$oid]);
-
-        return true;
     }
 
     /**
@@ -1697,6 +1737,18 @@ final class UnitOfWork implements PropertyChangedListener
         $oid   = spl_object_id($document);
         $class = $this->dm->getClassMetadata($document::class);
 
+        // An insert with an unknown outcome may have happened, so a delete has to be sent
+        if (
+            isset($this->documentsNeedingRefresh[$oid])
+            && (isset($this->scheduledDocumentInsertions[$oid]) || isset($this->scheduledDocumentUpserts[$oid]))
+        ) {
+            $this->unconfirmedRemovals[$oid] = $document;
+            unset($this->scheduledDocumentInsertions[$oid], $this->documentChangeSets[$document]);
+
+            // Persisting the document again has to write all of it
+            $this->documentRegistry->getOrCreateObjectState($document)->originalData = null;
+        }
+
         if (isset($this->scheduledDocumentInsertions[$oid])) {
             if ($this->documentRegistry->isInIdentityMap($class, $document)) {
                 $this->documentRegistry->removeFromIdentityMap($class, $document);
@@ -2292,6 +2344,9 @@ final class UnitOfWork implements PropertyChangedListener
                     $this->scheduledDocumentUpserts[$oid],
                     $this->hasScheduledCollections[$oid],
                     $this->documentChangeSets[$document],
+                    $this->documentsNeedingRefresh[$oid],
+                    $this->unconfirmedRemovals[$oid],
+                    $this->interruptedDocuments[$oid],
                 );
                 break;
             case self::STATE_NEW:
@@ -2339,10 +2394,30 @@ final class UnitOfWork implements PropertyChangedListener
                 throw new InvalidArgumentException('Document is not MANAGED.');
             }
 
-            if (! isset($this->documentsNeedingRefresh[$oid])) {
+            try {
                 $this->getDocumentLoader($class->name)->refresh($document);
-            } elseif (! $this->refreshAfterUnknownWrite($document)) {
+            } catch (MongoDBException $e) {
+                if (
+                    ! isset($this->documentsNeedingRefresh[$oid])
+                    || (! $this->isScheduledForInsert($document) && ! $this->isScheduledForUpsert($document))
+                ) {
+                    throw $e;
+                }
+
+                // The document was not inserted, so the next flush does that
+                unset($this->documentsNeedingRefresh[$oid], $this->unconfirmedRemovals[$oid]);
+
                 return;
+            }
+
+            // Whatever a failed flush left pending is a local change, too
+            if (isset($this->interruptedDocuments[$oid]) || isset($this->documentsNeedingRefresh[$oid])) {
+                $this->settleWrite($document, true);
+                unset(
+                    $this->interruptedDocuments[$oid],
+                    $this->documentsNeedingRefresh[$oid],
+                    $this->unconfirmedRemovals[$oid],
+                );
             }
         }
 
@@ -2595,6 +2670,8 @@ final class UnitOfWork implements PropertyChangedListener
             $this->scheduledCollectionDeletions =
             $this->orphanRemovals               =
             $this->documentsNeedingRefresh      =
+            $this->unconfirmedRemovals          =
+            $this->interruptedDocuments         =
             $this->hasScheduledCollections      = [];
 
             $this->documentRegistry->clear();
@@ -2793,6 +2870,8 @@ final class UnitOfWork implements PropertyChangedListener
     public function unscheduleWrittenCollections(array $collections): void
     {
         foreach ($collections as $coll) {
+            $this->rememberUnconfirmedCollection($coll);
+
             if ($this->isCollectionScheduledForDeletion($coll)) {
                 $this->unscheduleCollectionDeletion($coll);
                 $this->onTransactionRollback(function () use ($coll): void {
@@ -2808,6 +2887,41 @@ final class UnitOfWork implements PropertyChangedListener
             $this->onTransactionRollback(function () use ($coll): void {
                 $this->scheduleCollectionUpdate($coll);
             });
+        }
+    }
+
+    /**
+     * Keeps what was scheduled for a collection until the write containing it
+     * succeeds. A transaction has its rollback callbacks for this.
+     *
+     * @phpstan-param PersistentCollectionInterface<array-key, object> $coll
+     */
+    private function rememberUnconfirmedCollection(PersistentCollectionInterface $coll): void
+    {
+        $owner = $coll->getOwner();
+        if ($this->isCommittingTransaction || $owner === null) {
+            return;
+        }
+
+        $deletion = $this->isCollectionScheduledForDeletion($coll);
+        $update   = $this->isCollectionScheduledForUpdate($coll);
+        if (! $deletion && ! $update) {
+            return;
+        }
+
+        $this->unconfirmedCollections[spl_object_id($this->getOwningDocument($owner))][] = [$coll, $deletion];
+    }
+
+    private function restoreUnconfirmedCollections(): void
+    {
+        foreach ($this->unconfirmedCollections as $collections) {
+            foreach ($collections as [$coll, $deletion]) {
+                if ($deletion) {
+                    $this->scheduleCollectionDeletion($coll);
+                } else {
+                    $this->scheduleCollectionUpdate($coll);
+                }
+            }
         }
     }
 
@@ -3531,7 +3645,11 @@ final class UnitOfWork implements PropertyChangedListener
                     }
 
                     if ($e->hasErrorLabel('UnknownTransactionCommitResult')) {
-                        $this->documentsNeedingRefresh += $this->transactionWrites;
+                        $this->documentsNeedingRefresh += array_filter(
+                            $this->transactionWrites,
+                            fn (object $document) => ! $this->isSafeToResend($document),
+                        );
+                        $this->unconfirmedRemovals     += $this->scheduledDocumentDeletions;
                     }
 
                     $this->revertUncommittedChanges();

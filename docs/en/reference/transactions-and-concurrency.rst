@@ -76,15 +76,25 @@ Flushing Again After a Failure
 .. note::
     This behavior was introduced in MongoDB ODM 2.19.
 
-When ``flush`` throws an exception, the ``DocumentManager`` remains usable and calling ``flush`` again sends the
-changes that were not written. Without a transaction, writes made before the failing one stay in the database and are
-not sent again. With a transaction, nothing was written, so all changes are sent again.
+When ``flush`` throws an exception, the ``DocumentManager`` remains usable: you don't have to clear or replace it.
+Calling ``flush`` again sends the changes that were not written, including changes you made to the documents in the
+meantime.
+
+- Without a transaction, writes made before the failing one stay in the database and are not sent again. Their
+  ``post*`` events are dispatched at most once, and ``postPersist`` is dispatched for the documents that were inserted
+  even though the flush failed.
+- With a transaction, nothing was written, so all changes are sent again. Version fields and pending collection changes
+  are restored to what they were before the flush.
+
+Unknown outcomes
+^^^^^^^^^^^^^^^^
 
 Sometimes it is impossible to tell whether a write was applied: the connection was lost before the server replied, the
 server could not satisfy the write concern, or the result of committing a transaction is unknown. It is also unknown
-what remains to be written when only some of the operations needed to update a collection succeeded. The next call to
-``flush`` then throws a ``Doctrine\ODM\MongoDB\DocumentsNeedRefreshException`` without writing anything, until you
-refresh or detach the affected documents:
+what remains to be written when only some of the operations needed to update a collection succeeded. Sending such a
+write again could apply it twice, or overwrite a change made by someone else, so the next call to ``flush`` throws a
+``Doctrine\ODM\MongoDB\DocumentsNeedRefreshException`` without writing anything, until you refresh or detach the
+affected documents. ``getDocuments()`` returns all of them:
 
 .. code-block:: php
 
@@ -94,11 +104,31 @@ refresh or detach the affected documents:
         foreach ($exception->getDocuments() as $document) {
             // Loads what is in the database, discarding the pending changes of the document
             $dm->refresh($document);
+            // Apply your changes again here, if they are still needed
         }
+
+        $dm->flush();
     }
 
-Refreshing a document that turns out not to have been inserted keeps it scheduled for insertion. Deletions do not need
-a refresh, as they are sent again.
+Refreshing a document that turns out not to have been inserted keeps it scheduled for insertion. You can also remove
+an affected document: it is then deleted if it had been inserted.
+
+Some writes can be sent again without a refresh:
+
+- deletions;
+- updates of :ref:`versioned <transactions_and_concurrency_optimistic_locking>` documents. If the update had been
+  applied, sending it again fails the version check with a ``LockException``.
+
+Protecting against data loss
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Use :ref:`optimistic locking <transactions_and_concurrency_optimistic_locking>` for documents that must not lose or
+repeat changes. After a ``LockException``, ``refresh`` the document, which discards the changes that could not be
+written, apply them again to the current data and flush. Note that the version is checked when updating a document, not
+when deleting it.
+
+Without a version field, changes that were not written are sent as they are, replacing whatever another process wrote to
+the same fields in the meantime.
 
 Other Concurrency Controls
 --------------------------

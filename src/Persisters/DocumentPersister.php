@@ -20,6 +20,7 @@ use MongoDB\Driver\Session;
 use MongoDB\Driver\WriteConcern;
 use MongoDB\Driver\WriteError;
 use MongoDB\GridFS\Bucket;
+use MongoDB\GridFS\Exception\FileNotFoundException;
 use stdClass;
 
 use function array_diff_key;
@@ -449,7 +450,9 @@ final class DocumentPersister
             try {
                 $result = $this->collection->updateOne($query, $update, $options);
             } catch (BulkWriteException $e) {
-                $this->recordFailedWrite($document, $e);
+                if (! $this->uow->isSafeToResend($document)) {
+                    $this->recordFailedWrite($document, $e);
+                }
 
                 throw $e;
             }
@@ -482,7 +485,17 @@ final class DocumentPersister
             $documentIdentifier = $this->dm->getDocumentRegistry()->getDocumentIdentifier($document);
             $databaseIdentifier = $this->class->getDatabaseIdentifierValue($documentIdentifier);
 
-            $this->bucket->delete($databaseIdentifier);
+            try {
+                $this->bucket->delete($databaseIdentifier);
+            } catch (FileNotFoundException $e) {
+                if (! $this->uow->isExistenceUnconfirmed($document)) {
+                    throw $e;
+                }
+            } catch (BulkWriteException $e) {
+                $this->recordFailedDeletion($document, $e);
+
+                throw $e;
+            }
 
             return;
         }
@@ -496,11 +509,33 @@ final class DocumentPersister
         $options = $this->getWriteOptions($options);
 
         assert($this->collection instanceof Collection);
-        $result = $this->collection->deleteOne($query, $options);
+        try {
+            $result = $this->collection->deleteOne($query, $options);
+        } catch (BulkWriteException $e) {
+            $this->recordFailedDeletion($document, $e);
 
-        if (($this->class->isVersioned || $this->class->isLockable) && ! $result->getDeletedCount()) {
-            throw LockException::lockFailed($document);
+            throw $e;
         }
+
+        if ((! $this->class->isVersioned && ! $this->class->isLockable) || $result->getDeletedCount()) {
+            return;
+        }
+
+        // Nothing to delete is expected if an earlier write may have done it already
+        if ($this->uow->isExistenceUnconfirmed($document) && ! $this->getDocumentLoader()->exists($document)) {
+            return;
+        }
+
+        throw LockException::lockFailed($document);
+    }
+
+    private function recordFailedDeletion(object $document, BulkWriteException $exception): void
+    {
+        if (! WriteOutcome::isUnknown($exception)) {
+            return;
+        }
+
+        $this->uow->recordUnknownDeletion($document);
     }
 
     /**
