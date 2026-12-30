@@ -6,6 +6,7 @@ namespace Doctrine\ODM\MongoDB\Repository;
 
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Criteria;
+use Doctrine\Common\Collections\Order;
 use Doctrine\Common\Collections\Selectable;
 use Doctrine\ODM\MongoDB\Aggregation\Builder as AggregationBuilder;
 use Doctrine\ODM\MongoDB\DocumentManager;
@@ -22,8 +23,10 @@ use Doctrine\ODM\MongoDB\UnitOfWork;
 use Doctrine\Persistence\ObjectRepository;
 use SortDirection;
 
+use function array_map;
 use function assert;
-use function count;
+use function defined;
+use function enum_exists;
 use function is_array;
 use function trigger_deprecation;
 
@@ -242,8 +245,14 @@ class DocumentRepository implements ObjectRepository, Selectable
             $queryBuilder->skip($criteria->getFirstResult());
         }
 
-        if (count($criteria->getOrderings())) {
-            $queryBuilder->sort($criteria->getOrderings());
+        // Collections 2.2 introduced Order and deprecated getOrderings().
+        // Collections 3.1 restores getOrderings() without the old ASC constant.
+        $orderings = defined(Criteria::class . '::ASC') && enum_exists(Order::class)
+            ? array_map(static fn (Order $order): string => $order->value, $criteria->orderings())
+            : $criteria->getOrderings();
+
+        if ($orderings !== []) {
+            $queryBuilder->sort($orderings);
         }
 
         // @TODO: wrap around a specialized Collection for efficient count on large collections

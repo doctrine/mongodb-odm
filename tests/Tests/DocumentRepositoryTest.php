@@ -7,6 +7,8 @@ namespace Doctrine\ODM\MongoDB\Tests;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\Common\Collections\Criteria;
+use Doctrine\Common\Collections\Order;
+use Doctrine\Deprecations\Deprecation;
 use Documents\Account;
 use Documents\Address;
 use Documents\Developer;
@@ -15,12 +17,17 @@ use Documents\Phonenumber;
 use Documents\SubProject;
 use Documents\User;
 use MongoDB\BSON\ObjectId;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use SortDirection;
+
+use function enum_exists;
 
 use const DOCTRINE_MONGODB_DATABASE;
 
 class DocumentRepositoryTest extends BaseTestCase
 {
+    use CaptureDeprecationMessages;
+
     public function testMatchingAcceptsCriteriaWithNullWhereExpression(): void
     {
         $repository = $this->dm->getRepository(User::class);
@@ -28,6 +35,28 @@ class DocumentRepositoryTest extends BaseTestCase
 
         self::assertNull($criteria->getWhereExpression());
         self::assertInstanceOf(Collection::class, $repository->matching($criteria));
+    }
+
+    #[RunInSeparateProcess]
+    public function testMatchingAppliesCriteriaOrderingsWithoutDeprecation(): void
+    {
+        $andy = new User();
+        $andy->setUsername('Andy');
+        $george = new User();
+        $george->setUsername('George');
+        $this->dm->persist($andy);
+        $this->dm->persist($george);
+        $this->dm->flush();
+
+        $direction  = enum_exists(Order::class) ? Order::Descending : 'DESC';
+        $criteria   = (new Criteria())->orderBy(['username' => $direction]);
+        $repository = $this->dm->getRepository(User::class);
+
+        Deprecation::enableWithTriggerError();
+        $documents = $this->captureDeprecationMessages(static fn () => $repository->matching($criteria), $deprecations);
+
+        self::assertSame([$george, $andy], $documents->toArray());
+        self::assertSame([], $deprecations);
     }
 
     public function testFindByRefOneFull(): void
