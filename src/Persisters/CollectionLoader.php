@@ -153,7 +153,7 @@ final class CollectionLoader
             }
 
             // only query for the referenced object if it is not already initialized or the collection is sorted
-            if (! $this->uow->isUninitializedObject($reference) && ! $sorted) {
+            if (! $this->dm->isUninitializedObject($reference) && ! $sorted) {
                 continue;
             }
 
@@ -191,7 +191,7 @@ final class CollectionLoader
             $documents = $cursor->toArray();
             foreach ($documents as $documentData) {
                 $document = $this->dm->getDocumentRegistry()->getById($documentData['_id'], $class);
-                if ($this->uow->isUninitializedObject($document)) {
+                if ($this->dm->isUninitializedObject($document)) {
                     $data = $this->hydratorFactory->hydrate($document, $documentData);
                     $this->dm->getDocumentRegistry()->setOriginalDocumentData($document, $data);
                     $this->uow->clearDocumentChangeSet($document);
@@ -298,7 +298,7 @@ final class CollectionLoader
         }
 
         if (! empty($mapping['prime'])) {
-            $referencePrimer = new ReferencePrimer($this->dm, $this->dm->getUnitOfWork());
+            $referencePrimer = new ReferencePrimer($this->dm);
             $primers         = array_combine($mapping['prime'], array_fill(0, count($mapping['prime']), true));
             $class           = $this->dm->getClassMetadata($mapping['targetDocument']);
 

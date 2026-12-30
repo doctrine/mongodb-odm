@@ -583,7 +583,7 @@ class ClassMetadataTest extends BaseTestCase
 
         self::assertEquals($document->getName(), $metadata->getFieldValue($proxy, 'name'));
         self::assertTrue(self::isLazyObject($proxy));
-        self::assertFalse($this->uow->isUninitializedObject($proxy));
+        self::assertFalse($this->dm->isUninitializedObject($proxy));
     }
 
     public function testGetFieldValueOfIdentifierDoesNotInitializeProxy(): void
@@ -598,7 +598,7 @@ class ClassMetadataTest extends BaseTestCase
 
         self::assertEquals($document->getId(), $metadata->getFieldValue($proxy, 'id'));
         self::assertTrue(self::isLazyObject($proxy));
-        self::assertTrue($this->uow->isUninitializedObject($proxy));
+        self::assertTrue($this->dm->isUninitializedObject($proxy));
     }
 
     public function testSetFieldValue(): void

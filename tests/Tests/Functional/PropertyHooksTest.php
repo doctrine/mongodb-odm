@@ -74,14 +74,14 @@ class PropertyHooksTest extends BaseTestCase
 
         $user = $this->dm->getReference(User::class, $user->id);
 
-        $this->assertTrue($this->dm->getUnitOfWork()->isUninitializedObject($user));
+        $this->assertTrue($this->dm->isUninitializedObject($user));
 
         self::assertSame('Ludwig', $user->first);
         self::assertSame('von Beethoven', $user->last);
         self::assertSame('Ludwig von Beethoven', $user->fullName);
         self::assertSame('DE', $user->language, 'The property hook uppercases the language.');
 
-        $this->assertFalse($this->dm->getUnitOfWork()->isUninitializedObject($user));
+        $this->assertFalse($this->dm->isUninitializedObject($user));
 
         $this->dm->clear();
 

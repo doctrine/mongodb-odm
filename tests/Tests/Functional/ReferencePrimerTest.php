@@ -120,7 +120,7 @@ class ReferencePrimerTest extends BaseTestCase
 
         foreach ($qb->getQuery() as $user) {
             self::assertTrue(self::isLazyObject($user->getAccount()));
-            self::assertFalse($this->uow->isUninitializedObject($user->getAccount()));
+            self::assertFalse($this->dm->isUninitializedObject($user->getAccount()));
 
             self::assertCount(2, $user->getGroups());
 
@@ -158,7 +158,7 @@ class ReferencePrimerTest extends BaseTestCase
 
         foreach ($qb->getQuery() as $simpleUser) {
             self::assertTrue(self::isLazyObject($simpleUser->getUser()));
-            self::assertFalse($this->uow->isUninitializedObject($simpleUser->getUser()));
+            self::assertFalse($this->dm->isUninitializedObject($simpleUser->getUser()));
 
             self::assertCount(2, $simpleUser->getUsers());
 
@@ -221,7 +221,7 @@ class ReferencePrimerTest extends BaseTestCase
                 self::assertInstanceOf(EmbeddedWhichReferences::class, $embeddedDoc);
 
                 self::assertTrue(self::isLazyObject($embeddedDoc->referencedDoc));
-                self::assertFalse($this->uow->isUninitializedObject($embeddedDoc->referencedDoc));
+                self::assertFalse($this->dm->isUninitializedObject($embeddedDoc->referencedDoc));
 
                 self::assertCount(2, $embeddedDoc->referencedDocs);
                 foreach ($embeddedDoc->referencedDocs as $referencedDoc) {
@@ -277,7 +277,7 @@ class ReferencePrimerTest extends BaseTestCase
             $user = $referenceUser->getUser();
             self::assertInstanceOf(User::class, $user);
             self::assertTrue(self::isLazyObject($user));
-            self::assertFalse($this->uow->isUninitializedObject($user));
+            self::assertFalse($this->dm->isUninitializedObject($user));
 
             self::assertCount(1, $referenceUser->getUsers());
 
@@ -289,7 +289,7 @@ class ReferencePrimerTest extends BaseTestCase
             $parentUser = $referenceUser->getParentUser();
             self::assertTrue(self::isLazyObject($parentUser));
             self::assertInstanceOf(User::class, $parentUser);
-            self::assertFalse($this->uow->isUninitializedObject($parentUser));
+            self::assertFalse($this->dm->isUninitializedObject($parentUser));
 
             self::assertCount(1, $referenceUser->getParentUsers());
 
@@ -301,7 +301,7 @@ class ReferencePrimerTest extends BaseTestCase
             $otherUser = $referenceUser->getOtherUser();
             self::assertInstanceOf(User::class, $otherUser);
             self::assertTrue(self::isLazyObject($otherUser));
-            self::assertFalse($this->uow->isUninitializedObject($otherUser));
+            self::assertFalse($this->dm->isUninitializedObject($otherUser));
 
             self::assertCount(1, $referenceUser->getOtherUsers());
 
@@ -356,7 +356,7 @@ class ReferencePrimerTest extends BaseTestCase
 
         foreach ($qb->getQuery() as $agent) {
             self::assertTrue(self::isLazyObject($agent->server));
-            self::assertFalse($this->uow->isUninitializedObject($agent->server));
+            self::assertFalse($this->dm->isUninitializedObject($agent->server));
         }
     }
 
@@ -549,7 +549,7 @@ class ReferencePrimerTest extends BaseTestCase
 
         self::assertTrue(self::isLazyObject($currency));
         self::assertInstanceOf(Currency::class, $currency);
-        self::assertFalse($this->uow->isUninitializedObject($currency));
+        self::assertFalse($this->dm->isUninitializedObject($currency));
     }
 
     public function testPrimeReferencesInReferenceMany(): void
@@ -576,7 +576,7 @@ class ReferencePrimerTest extends BaseTestCase
 
         $comment = $post->comments->first();
         self::assertTrue(self::isLazyObject($comment->author));
-        self::assertFalse($this->uow->isUninitializedObject($comment->author));
+        self::assertFalse($this->dm->isUninitializedObject($comment->author));
     }
 
     public function testPrimeReferencesInReferenceManyWithRepositoryMethodEager(): void
@@ -603,6 +603,6 @@ class ReferencePrimerTest extends BaseTestCase
 
         $comment = $post->repoCommentsWithPrimer->first();
         self::assertTrue(self::isLazyObject($comment->author));
-        self::assertFalse($this->uow->isUninitializedObject($comment->author));
+        self::assertFalse($this->dm->isUninitializedObject($comment->author));
     }
 }

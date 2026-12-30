@@ -27,7 +27,7 @@ final class PrimingIteratorTest extends UnitTestCase
     #[IgnoreDeprecations]
     public function testPrimerIsCalledOnceForEveryField(): void
     {
-        $primer   = new ReferencePrimer($this->dm, $this->uow);
+        $primer   = new ReferencePrimer($this->dm);
         $class    = $this->dm->getClassMetadata(User::class);
         $iterator = new PrimingIterator($this->getIterator(), $class, $primer, [
             'profile' => $this->createPrimerCallback(),

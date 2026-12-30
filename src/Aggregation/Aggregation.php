@@ -69,7 +69,7 @@ final class Aggregation implements IterableResult
     private function prepareIterator(CursorInterface $cursor): Iterator
     {
         if ($this->classMetadata) {
-            $cursor = new HydratingIterator($cursor, $this->dm->getUnitOfWork(), $this->classMetadata);
+            $cursor = new HydratingIterator($cursor, $this->dm->getObjectLoader(), $this->classMetadata);
         }
 
         $iterator = $this->rewindable ? new CachingIterator($cursor) : new UnrewindableIterator($cursor);

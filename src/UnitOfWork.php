@@ -11,13 +11,10 @@ use Doctrine\Common\EventManager;
 use Doctrine\ODM\MongoDB\ChangeSets\ChangeSet;
 use Doctrine\ODM\MongoDB\ChangeSets\ChangeSetComputationRequest;
 use Doctrine\ODM\MongoDB\ChangeSets\ChangeSetComputer;
-use Doctrine\ODM\MongoDB\Hydrator\HydratorFactory;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
-use Doctrine\ODM\MongoDB\PersistentCollection\PersistentCollectionException;
 use Doctrine\ODM\MongoDB\PersistentCollection\PersistentCollectionInterface;
 use Doctrine\ODM\MongoDB\Persisters\CollectionPersister;
 use Doctrine\ODM\MongoDB\Proxy\InternalProxy;
-use Doctrine\ODM\MongoDB\Query\Query;
 use Doctrine\ODM\MongoDB\Registry\DocumentRegistry;
 use Doctrine\ODM\MongoDB\Registry\PersistenceState;
 use Doctrine\ODM\MongoDB\Types\Type;
@@ -48,18 +45,14 @@ use function array_reverse;
 use function array_values;
 use function assert;
 use function call_user_func;
-use function get_class;
 use function in_array;
 use function is_array;
 use function is_object;
 use function method_exists;
 use function preg_match;
-use function serialize;
 use function spl_object_id;
 use function sprintf;
 use function trigger_deprecation;
-
-use const PHP_VERSION_ID;
 
 /**
  * The UnitOfWork is responsible for tracking changes to objects during an
@@ -221,11 +214,6 @@ final class UnitOfWork implements PropertyChangedListener
      */
     private array $orphanRemovals = [];
 
-    /**
-     * The HydratorFactory used for hydrating array Mongo documents to Doctrine object documents.
-     */
-    private HydratorFactory $hydratorFactory;
-
     private LifecycleEventManager $lifecycleEventManager;
 
     private ReflectionService $reflectionService;
@@ -291,12 +279,11 @@ final class UnitOfWork implements PropertyChangedListener
     /**
      * Initializes a new UnitOfWork instance, bound to the given DocumentManager.
      */
-    public function __construct(DocumentManager $dm, EventManager $evm, HydratorFactory $hydratorFactory)
+    public function __construct(DocumentManager $dm, EventManager $evm)
     {
         $this->dm                    = $dm;
         $this->documentRegistry      = $dm->getDocumentRegistry();
         $this->evm                   = $evm;
-        $this->hydratorFactory       = $hydratorFactory;
         $this->lifecycleEventManager = new LifecycleEventManager($dm, $this, $evm);
         $this->reflectionService     = new RuntimeReflectionService();
         $this->changeSetComputer     = new ChangeSetComputer();
@@ -1054,7 +1041,7 @@ final class UnitOfWork implements PropertyChangedListener
 
             foreach ($documentsToProcess as $document) {
                 // Ignore uninitialized proxy objects
-                if ($this->isUninitializedObject($document)) {
+                if ($this->dm->isUninitializedObject($document)) {
                     continue;
                 }
 
@@ -1258,7 +1245,7 @@ final class UnitOfWork implements PropertyChangedListener
     public function recomputeSingleDocumentChangeSet(ClassMetadata $class, object $document): void
     {
         // Ignore uninitialized proxy objects
-        if ($this->isUninitializedObject($document)) {
+        if ($this->dm->isUninitializedObject($document)) {
             return;
         }
 
@@ -1745,7 +1732,7 @@ final class UnitOfWork implements PropertyChangedListener
      */
     private function registerPropertyChangedListener(object $document): void
     {
-        if ($document instanceof NotifyPropertyChanged && ! $this->isUninitializedObject($document)) {
+        if ($document instanceof NotifyPropertyChanged && ! $this->dm->isUninitializedObject($document)) {
             $document->addPropertyChangedListener($this);
         }
     }
@@ -2045,8 +2032,8 @@ final class UnitOfWork implements PropertyChangedListener
         $managedCopy = $document;
 
         if ($this->getDocumentState($document, self::STATE_DETACHED) !== self::STATE_MANAGED) {
-            if ($this->isUninitializedObject($document)) {
-                $this->initializeObject($document);
+            if ($this->dm->isUninitializedObject($document)) {
+                $this->dm->initializeObject($document);
             }
 
             $identifier = $class->getIdentifier();
@@ -2063,8 +2050,8 @@ final class UnitOfWork implements PropertyChangedListener
                     throw new InvalidArgumentException('Removed entity detected during merge. Cannot merge with a removed entity.');
                 }
 
-                if ($managedCopy && $this->isUninitializedObject($managedCopy)) {
-                    $this->initializeObject($managedCopy);
+                if ($managedCopy && $this->dm->isUninitializedObject($managedCopy)) {
+                    $this->dm->initializeObject($managedCopy);
                 }
             }
 
@@ -2114,7 +2101,7 @@ final class UnitOfWork implements PropertyChangedListener
 
                         if ($other === null) {
                             $prop->setValue($managedCopy, null);
-                        } elseif ($this->isUninitializedObject($other)) {
+                        } elseif ($this->dm->isUninitializedObject($other)) {
                             // Do not merge fields marked lazy that have not been fetched
                             continue;
                         } elseif (! $assoc2['isCascadeMerge']) {
@@ -2496,7 +2483,7 @@ final class UnitOfWork implements PropertyChangedListener
                 continue;
             }
 
-            $this->initializeObject($document);
+            $this->dm->initializeObject($document);
 
             $relatedDocuments = $class->propertyAccessors[$mapping['fieldName']]->getValue($document);
             if ($relatedDocuments instanceof Collection || is_array($relatedDocuments)) {
@@ -2699,7 +2686,7 @@ final class UnitOfWork implements PropertyChangedListener
         if ($owner === null) { // cloned
             $coll->setOwner($document, $class->fieldMappings[$propName]);
         } elseif ($owner !== $document) { // no clone, we have to fix
-            $this->initializeObject($coll); // we have to do this otherwise the cols share state
+            $this->dm->initializeObject($coll); // we have to do this otherwise the cols share state
             $newValue = clone $coll;
             $newValue->setOwner($document, $class->fieldMappings[$propName]);
             $class->propertyAccessors[$propName]->setValue($document, $newValue);
@@ -3016,6 +3003,8 @@ final class UnitOfWork implements PropertyChangedListener
     /**
      * Creates a document. Used for reconstitution of documents during hydration.
      *
+     * @deprecated since 2.19, use {@see DocumentManager::getOrCreateDocument()} instead
+     *
      * @param class-string<T>      $className
      * @param array<string, mixed> $data
      * @param T|null               $document
@@ -3027,103 +3016,15 @@ final class UnitOfWork implements PropertyChangedListener
      */
     public function getOrCreateDocument(string $className, array $data, array &$hints = [], ?object $document = null): object
     {
-        $class = $this->dm->getClassMetadata($className);
+        trigger_deprecation(
+            'doctrine/mongodb-odm',
+            '2.19',
+            '"%s()" is deprecated, use "%s::getOrCreateDocument()" instead.',
+            __METHOD__,
+            DocumentManager::class,
+        );
 
-        // @TODO figure out how to remove this
-        $discriminatorValue = null;
-        if (isset($class->discriminatorField, $data[$class->discriminatorField])) {
-            $discriminatorValue = $data[$class->discriminatorField];
-        } elseif (isset($class->defaultDiscriminatorValue)) {
-            $discriminatorValue = $class->defaultDiscriminatorValue;
-        }
-
-        if ($discriminatorValue !== null) {
-            /** @var class-string<T> $className */
-            $className =  $class->discriminatorMap[$discriminatorValue] ?? $discriminatorValue;
-
-            $class = $this->dm->getClassMetadata($className);
-
-            unset($data[$class->discriminatorField]);
-        }
-
-        if (! empty($hints[Query::HINT_READ_ONLY])) {
-            /** @phpstan-var T $document */
-            $document = $class->newInstance();
-            $this->hydratorFactory->hydrate($document, $data, $hints);
-
-            return $document;
-        }
-
-        $isManagedObject = false;
-        $serializedId    = null;
-        $id              = null;
-        if (! $class->isQueryResultDocument) {
-            $id              = $class->getDatabaseIdentifierValue($data['_id']);
-            $serializedId    = serialize($id);
-            $isManagedObject = isset($this->documentRegistry->getIdentityMap()[$class->name][$serializedId]);
-        }
-
-        if ($isManagedObject) {
-            /** @phpstan-var T $document */
-            $document = $this->documentRegistry->getIdentityMap()[$class->name][$serializedId];
-            if ($this->isUninitializedObject($document)) {
-                if ($this->dm->getConfiguration()->isNativeLazyObjectEnabled()) {
-                    $class->reflClass->markLazyObjectAsInitialized($document);
-                } elseif ($document instanceof InternalProxy) {
-                    $document->__setInitialized(true);
-                } elseif ($document instanceof GhostObjectInterface) {
-                    $document->setProxyInitializer(null);
-                } else {
-                    throw new \RuntimeException(sprintf('Expected uninitialized proxy or ghost object from class "%s"', $document::class));
-                }
-
-                $overrideLocalValues = true;
-                if ($document instanceof NotifyPropertyChanged) {
-                    $document->addPropertyChangedListener($this);
-                }
-            } else {
-                $overrideLocalValues = ! empty($hints[Query::HINT_REFRESH]);
-            }
-
-            if ($overrideLocalValues) {
-                $data                                                                    = $this->hydratorFactory->hydrate($document, $data, $hints);
-                $this->documentRegistry->getOrCreateObjectState($document)->originalData = $data;
-            }
-        } else {
-            if ($document === null) {
-                /** @phpstan-var T $document */
-                $document = $class->newInstance();
-            }
-
-            if (! $class->isQueryResultDocument) {
-                $this->registerManaged($document, $id, $data);
-            }
-
-            $data = $this->hydratorFactory->hydrate($document, $data, $hints);
-
-            if (! $class->isQueryResultDocument && ! $class->isView()) {
-                $this->documentRegistry->getOrCreateObjectState($document)->originalData = $data;
-            }
-        }
-
-        return $document;
-    }
-
-    /**
-     * Initializes (loads) an uninitialized persistent collection of a document.
-     *
-     * @internal
-     *
-     * @phpstan-param PersistentCollectionInterface<array-key, object> $collection
-     */
-    public function loadCollection(PersistentCollectionInterface $collection): void
-    {
-        if ($collection->getOwner() === null) {
-            throw PersistentCollectionException::ownerRequiredToLoadCollection();
-        }
-
-        $this->dm->getPersisterRegistry()->getDocumentPersister(get_class($collection->getOwner()))->getCollectionLoader()->loadCollection($collection);
-        $this->lifecycleEventManager->postCollectionLoad($collection);
+        return $this->dm->getObjectLoader()->getOrCreateDocument($className, $data, $hints, $document);
     }
 
     /**
@@ -3332,40 +3233,6 @@ final class UnitOfWork implements PropertyChangedListener
     public function getScheduledCollectionUpdates(): array
     {
         return $this->scheduledCollectionUpdates;
-    }
-
-    /**
-     * Helper method to initialize a lazy loading proxy or persistent collection.
-     *
-     * @internal
-     */
-    public function initializeObject(object $obj): void
-    {
-        if ($obj instanceof InternalProxy && $obj->__isInitialized() === false) {
-            $obj->__load();
-        } elseif ($obj instanceof GhostObjectInterface && $obj->isProxyInitialized() === false) {
-            $obj->initializeProxy();
-        } elseif ($obj instanceof PersistentCollectionInterface) {
-            $obj->initialize();
-        } elseif (PHP_VERSION_ID >= 80400) {
-            $this->dm->getClassMetadata($obj::class)->reflClass->initializeLazyObject($obj);
-        }
-    }
-
-    /**
-     * Helper method to check whether a lazy loading proxy or persistent collection has been initialized.
-     *
-     * @internal
-     */
-    public function isUninitializedObject(object $obj): bool
-    {
-        return match (true) {
-            $obj instanceof InternalProxy => ! $obj->__isInitialized(),
-            $obj instanceof GhostObjectInterface => ! $obj->isProxyInitialized(),
-            $obj instanceof PersistentCollectionInterface => ! $obj->isInitialized(),
-            $this->dm->getConfiguration()->isNativeLazyObjectEnabled() => $this->dm->getClassMetadata($obj::class)->reflClass->isUninitializedLazyObject($obj),
-            default => false
-        };
     }
 
     /**

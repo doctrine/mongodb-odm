@@ -86,9 +86,9 @@ class SimpleReferencesTest extends BaseTestCase
         self::assertNotNull($user);
         self::assertInstanceOf(User::class, $user);
         self::assertTrue(self::isLazyObject($user));
-        self::assertTrue($this->uow->isUninitializedObject($user));
+        self::assertTrue($this->dm->isUninitializedObject($user));
         self::assertEquals('jwage', $user->getUsername());
-        self::assertFalse($this->uow->isUninitializedObject($user));
+        self::assertFalse($this->dm->isUninitializedObject($user));
     }
 
     public function testPersistentCollectionOwningSide(): void

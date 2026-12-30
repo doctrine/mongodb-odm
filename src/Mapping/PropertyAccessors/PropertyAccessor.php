@@ -9,7 +9,7 @@ use ReflectionProperty;
 /**
  * A property accessor is a class that allows to read and write properties on objects regardless of visibility.
  *
- * We use them while creating objects from database rows in {@see UnitOfWork::getOrCreateDocument()} or when
+ * We use them while creating objects from database rows in {@see ObjectLoader::getOrCreateDocument()} or when
  * computing changesets from objects that are about to be written back to the database in {@see UnitOfWork::computeChangeSet()}.
  *
  * This abstraction over ReflectionProperty is necessary, because for several features of either Doctrine or PHP, we

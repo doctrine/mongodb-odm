@@ -58,15 +58,15 @@ class GH593Test extends BaseTestCase
         self::assertCount(2, $user1following);
 
         self::assertTrue(self::isLazyObject($user1following[0]));
-        self::assertFalse($this->uow->isUninitializedObject($user1following[0]));
+        self::assertFalse($this->dm->isUninitializedObject($user1following[0]));
         self::assertEquals($user2->getId(), $user1following[0]->getId());
 
         self::assertTrue(self::isLazyObject($user1following[1]));
-        self::assertTrue($this->uow->isUninitializedObject($user1following[1]));
+        self::assertTrue($this->dm->isUninitializedObject($user1following[1]));
         self::assertEquals($user3->getId(), $user1following[1]->getId());
 
         $this->expectException(DocumentNotFoundException::class);
-        $this->uow->initializeObject($user1following[1]);
+        $this->dm->initializeObject($user1following[1]);
     }
 
     public function testReferenceManyInverseSidePreparesFilterCriteria(): void

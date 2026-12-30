@@ -29,7 +29,7 @@ class GH520Test extends BaseTestCase
 
         self::assertInstanceOf(GH520Document::class, $document);
         self::assertTrue(self::isLazyObject($document->ref));
-        self::assertFalse($this->uow->isUninitializedObject($document->ref));
+        self::assertFalse($this->dm->isUninitializedObject($document->ref));
     }
 
     public function testPrimeWithGetSingleResultWillNotPrimeEntireResultSet(): void

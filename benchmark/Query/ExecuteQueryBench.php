@@ -27,7 +27,7 @@ use PhpBench\Attributes\Warmup;
  * benchExecuteFindQuery and benchExecuteFindQueryWithReferencePriming
  * hydrate into managed documents, so (as in LoadDocumentBench) they're
  * pinned to a single, un-warmed-up revolution per iteration to avoid
- * UnitOfWork::getOrCreateDocument() silently skipping hydration on repeat
+ * ObjectLoader::getOrCreateDocument() silently skipping hydration on repeat
  * loads of the same documents. benchExecuteFindQueryWithoutHydration
  * returns raw arrays and never touches the identity map, so it can keep
  * more revolutions per iteration.
@@ -74,7 +74,7 @@ final class ExecuteQueryBench extends BaseBench
         // untimed, so the timed revolutions below don't pay a one-off
         // class-generation cost that a warm application would never see.
         // The clear() first is essential: findBy() always queries, but
-        // UnitOfWork::getOrCreateDocument() still skips re-hydrating
+        // ObjectLoader::getOrCreateDocument() still skips re-hydrating
         // documents that are already managed and initialized - which,
         // without this clear(), all of them are (persist()+flush() above
         // left them that way).

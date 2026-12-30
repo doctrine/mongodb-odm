@@ -220,10 +220,10 @@ final class Query implements IterableResult
                 $this->query['type'] === self::TYPE_FIND_AND_REMOVE) &&
             is_array($results) && isset($results['_id'])
         ) {
-            $results = $uow->getOrCreateDocument($this->class->name, $results, $this->unitOfWorkHints);
+            $results = $this->dm->getObjectLoader()->getOrCreateDocument($this->class->name, $results, $this->unitOfWorkHints);
 
             if (! empty($this->primers)) {
-                $referencePrimer = new ReferencePrimer($this->dm, $uow);
+                $referencePrimer = new ReferencePrimer($this->dm);
 
                 foreach ($this->primers as $fieldName => $primer) {
                     $primer = is_callable($primer) ? $primer : null;
@@ -391,13 +391,13 @@ final class Query implements IterableResult
     private function makeIterator(Traversable $cursor): Iterator
     {
         if ($this->hydrate) {
-            $cursor = new HydratingIterator($cursor, $this->dm->getUnitOfWork(), $this->class, $this->unitOfWorkHints);
+            $cursor = new HydratingIterator($cursor, $this->dm->getObjectLoader(), $this->class, $this->unitOfWorkHints);
         }
 
         $cursor = $this->rewindable ? new CachingIterator($cursor) : new UnrewindableIterator($cursor);
 
         if (! empty($this->primers)) {
-            $referencePrimer = new ReferencePrimer($this->dm, $this->dm->getUnitOfWork());
+            $referencePrimer = new ReferencePrimer($this->dm);
             $cursor          = new PrimingIterator($cursor, $this->class, $referencePrimer, $this->primers, $this->unitOfWorkHints);
         }
 

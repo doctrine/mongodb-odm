@@ -153,7 +153,7 @@ final class DocumentLoader
      */
     private function wrapCursor(CursorInterface $baseCursor): Iterator
     {
-        return new CachingIterator(new HydratingIterator($baseCursor, $this->dm->getUnitOfWork(), $this->class));
+        return new CachingIterator(new HydratingIterator($baseCursor, $this->dm->getObjectLoader(), $this->class));
     }
 
     /**
@@ -213,6 +213,6 @@ final class DocumentLoader
             $this->uow->registerManaged($document, $id, $result);
         }
 
-        return $this->uow->getOrCreateDocument($this->class->name, $result, $hints, $document);
+        return $this->dm->getObjectLoader()->getOrCreateDocument($this->class->name, $result, $hints, $document);
     }
 }
