@@ -40,11 +40,14 @@ use function array_filter;
 use function array_intersect_key;
 use function array_key_exists;
 use function array_keys;
+use function array_map;
 use function array_merge;
 use function array_reverse;
+use function array_unique;
 use function array_values;
 use function assert;
 use function call_user_func;
+use function implode;
 use function in_array;
 use function is_array;
 use function is_object;
@@ -436,6 +439,36 @@ final class UnitOfWork implements PropertyChangedListener
             $this->resetWriteOutcomes();
             $this->lifecycleEventManager->clearTransactionalState();
         }
+
+        $this->triggerDeprecationForUnhandledRequests();
+    }
+
+    /**
+     * Whatever a successful flush leaves scheduled was requested too late for
+     * it to write.
+     */
+    private function triggerDeprecationForUnhandledRequests(): void
+    {
+        $documents = $this->scheduledDocumentInsertions
+            + $this->scheduledDocumentUpserts
+            + $this->scheduledDocumentUpdates
+            + $this->scheduledDocumentDeletions
+            + $this->orphanRemovals;
+
+        foreach ($this->scheduledForSynchronization as $scheduled) {
+            $documents += $scheduled;
+        }
+
+        if (! $documents) {
+            return;
+        }
+
+        trigger_deprecation(
+            'doctrine/mongodb-odm',
+            '2.19',
+            'Calling persist() or remove() during a flush() that can no longer write the change is deprecated and will throw in 3.0. Affected classes: %s.',
+            implode(', ', array_unique(array_map(static fn (object $document) => $document::class, $documents))),
+        );
     }
 
     /**

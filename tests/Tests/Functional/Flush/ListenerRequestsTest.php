@@ -9,8 +9,10 @@ use Doctrine\ODM\MongoDB\DocumentManager;
 use Doctrine\ODM\MongoDB\Events;
 use Doctrine\ODM\MongoDB\Mapping\Attribute as ODM;
 use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
+use Doctrine\ODM\MongoDB\Tests\CaptureDeprecationMessages;
 use Documents\ForumUser;
 use MongoDB\BSON\ObjectId;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\TestWith;
 
 /**
@@ -20,11 +22,14 @@ use PHPUnit\Framework\Attributes\TestWith;
  */
 class ListenerRequestsTest extends BaseTestCase
 {
+    use CaptureDeprecationMessages;
+
     protected static bool $allowsTransactions = false;
 
     #[TestWith([Events::postPersist])]
     #[TestWith([Events::postFlush])]
     #[TestWith([Events::onFlush])]
+    #[IgnoreDeprecations]
     public function testPersistNewDocumentFromListener(string $event): void
     {
         $document = $this->createUser('requested');
@@ -42,6 +47,7 @@ class ListenerRequestsTest extends BaseTestCase
 
     #[TestWith([Events::postUpdate])]
     #[TestWith([Events::preUpdate])]
+    #[IgnoreDeprecations]
     public function testPersistNewDocumentWhileUpdating(string $event): void
     {
         $original = $this->createUser('original');
@@ -58,6 +64,7 @@ class ListenerRequestsTest extends BaseTestCase
         self::assertSame(['requested', 'updated'], $this->getStoredUsernames());
     }
 
+    #[IgnoreDeprecations]
     public function testPersistNewDocumentWithIdentifierFromListener(): void
     {
         $document     = $this->createUser('requested');
@@ -71,6 +78,7 @@ class ListenerRequestsTest extends BaseTestCase
         self::assertSame(['original', 'requested'], $this->getStoredUsernames());
     }
 
+    #[IgnoreDeprecations]
     public function testDocumentPersistedDuringAnEarlierPhaseIsWrittenCompletely(): void
     {
         $upserted     = $this->createUser('upserted');
@@ -87,6 +95,7 @@ class ListenerRequestsTest extends BaseTestCase
 
     #[TestWith([Events::postPersist])]
     #[TestWith([Events::postFlush])]
+    #[IgnoreDeprecations]
     public function testRemoveOtherDocumentFromListener(string $event): void
     {
         $other = $this->createUser('other');
@@ -102,6 +111,7 @@ class ListenerRequestsTest extends BaseTestCase
         self::assertSame(['original'], $this->getStoredUsernames());
     }
 
+    #[IgnoreDeprecations]
     public function testRemoveDocumentFromPostRemove(): void
     {
         $first  = $this->createUser('first');
@@ -131,6 +141,7 @@ class ListenerRequestsTest extends BaseTestCase
         self::assertSame([], $this->getStoredUsernames());
     }
 
+    #[IgnoreDeprecations]
     public function testPersistModifiedDocumentWithExplicitChangeTrackingFromListener(): void
     {
         $document       = new ListenerRequestsExplicitDocument();
@@ -149,6 +160,53 @@ class ListenerRequestsTest extends BaseTestCase
         $this->dm->clear();
 
         self::assertSame('modified', $this->dm->find(ListenerRequestsExplicitDocument::class, $document->id)->name);
+    }
+
+    #[IgnoreDeprecations]
+    public function testRequestTheFlushCannotActOnIsDeprecated(): void
+    {
+        $document = $this->createUser('requested');
+        $this->listenOnce(Events::postPersist, static fn (DocumentManager $dm) => $dm->persist($document));
+        $this->dm->persist($this->createUser('original'));
+
+        $this->captureDeprecationMessages(fn () => $this->dm->flush(), $errors);
+
+        $deprecation = 'Since doctrine/mongodb-odm 2.19: Calling persist() or remove() during a flush() that can no longer write the change is deprecated and will throw in 3.0. Affected classes: ' . ForumUser::class . '.';
+        self::assertContains($deprecation, $errors);
+
+        $this->captureDeprecationMessages(fn () => $this->dm->flush(), $errors);
+
+        self::assertNotContains($deprecation, $errors);
+    }
+
+    public function testPersistAndComputeChangeSetInOnFlushIsWrittenByTheRunningFlush(): void
+    {
+        $document = $this->createUser('requested');
+        $this->listenOnce(Events::onFlush, static function (DocumentManager $dm) use ($document): void {
+            $dm->persist($document);
+            $dm->getUnitOfWork()->computeChangeSet($dm->getClassMetadata(ForumUser::class), $document);
+        });
+
+        $this->dm->persist($this->createUser('original'));
+        $this->dm->flush();
+
+        self::assertSame(['original', 'requested'], $this->getStoredUsernames());
+    }
+
+    #[TestWith([Events::onFlush])]
+    #[TestWith([Events::postPersist])]
+    public function testRemoveBeforeTheDeletionsIsWrittenByTheRunningFlush(string $event): void
+    {
+        $other = $this->createUser('other');
+        $this->dm->persist($other);
+        $this->dm->flush();
+
+        $this->listenOnce($event, static fn (DocumentManager $dm) => $dm->remove($other));
+
+        $this->dm->persist($this->createUser('original'));
+        $this->dm->flush();
+
+        self::assertSame(['original'], $this->getStoredUsernames());
     }
 
     private function createUser(string $username): ForumUser

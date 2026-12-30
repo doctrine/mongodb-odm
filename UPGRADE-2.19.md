@@ -97,6 +97,11 @@ This also applies to a document persisted in `onFlush` without calling
 `computeChangeSet()` for it: it used to be stored incompletely in the running
 flush, and is now stored completely by the next one.
 
+Relying on this is deprecated: a `flush()` that could not write such a call
+triggers a deprecation, and 3.0 will throw instead. Call `persist()` and
+`remove()` before `flush()` or after it returns. To have a new document written
+by the running flush, call `persist()` and `computeChangeSet()` in `onFlush`.
+
 ## `PersistenceBuilder` no longer unschedules collections
 
 Preparing a value with `PersistenceBuilder` (`@internal`) no longer unschedules
