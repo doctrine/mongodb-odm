@@ -81,7 +81,7 @@
     {
       "id": 12,
       "name": "flush-after-unknown-write-outcome",
-      "prompt": "Our long-running worker uses doctrine/mongodb-odm 2.19. After a network blip, one flush() threw a BulkWriteException, and every flush() after that throws DocumentsNeedRefreshException, even for unrelated documents. Why, and how should the worker recover?",
+      "prompt": "Our long-running worker uses doctrine/mongodb-odm 2.19. After a network blip, one flush() updating a counter mapped with the increment strategy threw a BulkWriteException, and every flush() after that throws DocumentsNeedRefreshException, even for unrelated documents. Why, and how should the worker recover?",
       "expected_output": "Explains that the outcome of the first write is unknown, so flush() writes nothing until the affected documents are resolved, and recovers by calling $dm->refresh() (which discards that document's pending changes, so they have to be reapplied if still wanted) or $dm->detach() on each document from $exception->getDocuments(), then flushing again. Does not suggest blindly retrying flush(), and does not claim that transactions remove unknown outcomes altogether.",
       "files": []
     }

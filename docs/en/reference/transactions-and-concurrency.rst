@@ -116,8 +116,15 @@ an affected document: it is then deleted if it had been inserted.
 Some writes can be sent again without a refresh:
 
 - deletions;
+- writes of documents and collections that leave the same data behind when applied twice, which is the case when they
+  only set fields, remove fields or add to a set. Like any write without a version check, this replaces what another
+  process wrote to the same fields in the meantime. It does not apply to updates of versioned or lockable documents,
+  upserts of versioned documents, or results of a transaction commit;
 - updates of :ref:`versioned <transactions_and_concurrency_optimistic_locking>` documents. If the update had been
   applied, sending it again fails the version check with a ``LockException``.
+
+With an unacknowledged write concern (``w: 0``), the server does not report whether a write failed. A write that was
+sent is considered applied and is not sent again, so do not use it for data you can not afford to lose.
 
 Protecting against data loss
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

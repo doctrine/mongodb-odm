@@ -443,7 +443,7 @@ final class CollectionPersister
         try {
             $result = $collection->updateOne($query, $newObj, $options);
         } catch (BulkWriteException $e) {
-            if (WriteOutcome::isUnknown($e)) {
+            if (WriteOutcome::isUnknown($e) && ! WriteOutcome::canRepeat($newObj)) {
                 $this->uow->recordUnknownWrite($document);
             }
 

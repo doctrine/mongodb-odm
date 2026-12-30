@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Doctrine\ODM\MongoDB\Tests\Functional\Flush;
 
+use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\ODM\MongoDB\DocumentManager;
 use Doctrine\ODM\MongoDB\DocumentsNeedRefreshException;
 use Doctrine\ODM\MongoDB\LockException;
@@ -12,14 +13,17 @@ use Doctrine\ODM\MongoDB\Tests\BaseTestCase;
 use Documents\Book;
 use Documents\Chapter;
 use Documents\ForumUser;
+use Documents\Group;
 use Documents\Message;
 use Documents\Phonenumber;
 use Documents\Strategy;
+use Documents\User;
 use Documents\VersionedUser;
 use MongoDB\BSON\ObjectId;
 use MongoDB\Client;
 use MongoDB\Driver\Exception\BulkWriteException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Throwable;
 
 /** That changes survive a failed flush, and how a conflicting one is recovered from */
@@ -267,6 +271,62 @@ class FlushRecoveryTest extends BaseTestCase
         self::assertSame(0, $this->countDocuments(ForumUser::class));
     }
 
+    #[TestWith(['update'])]
+    #[TestWith(['upsert'])]
+    public function testOverwritingWriteWithUnknownOutcomeIsSentAgain(string $operation): void
+    {
+        $user           = new ForumUser();
+        $user->username = 'alcaeus';
+
+        if ($operation === 'upsert') {
+            $user->id = new ObjectId();
+        }
+
+        $this->dm->persist($user);
+
+        if ($operation === 'update') {
+            $this->dm->flush();
+            $user->username = 'jmikola';
+        }
+
+        $this->failWithWriteConcernError('update');
+        $this->assertFlushFails();
+        $this->dm->flush();
+
+        self::assertSame(1, $this->countDocuments(ForumUser::class, ['username' => $user->username]));
+    }
+
+    public function testAdditionToSetWithUnknownOutcomeIsSentAgain(): void
+    {
+        $user = new User();
+        $user->setUsername('alcaeus');
+        $user->setUniqueGroups(new ArrayCollection([new Group('admins')]));
+        $this->dm->persist($user);
+        $this->dm->flush();
+
+        $user->addUniqueGroup(new Group('users'));
+
+        $this->failWithWriteConcernError('update');
+        $this->assertFlushFails();
+        $this->dm->flush();
+
+        self::assertSame(1, $this->countDocuments(User::class, ['uniqueGroups' => ['$size' => 2]]));
+    }
+
+    public function testUpdateOfLockableDocumentWithUnknownOutcomeRequiresRefresh(): void
+    {
+        $document       = new LockableDocument();
+        $document->name = 'alcaeus';
+        $this->dm->persist($document);
+        $this->dm->flush();
+
+        $document->name = 'jmikola';
+
+        $this->failWithWriteConcernError('update');
+        $this->assertFlushFails();
+        $this->assertFlushFails(DocumentsNeedRefreshException::class);
+    }
+
     /** A single host ensures that fail points target the server receiving the writes */
     protected static function createTestDocumentManager(): DocumentManager
     {
@@ -318,6 +378,20 @@ class FlushRecoveryTest extends BaseTestCase
     {
         return $this->dm->getDocumentCollection($class)->countDocuments($filter);
     }
+}
+
+#[ODM\Document]
+class LockableDocument
+{
+    #[ODM\Id]
+    public ?string $id = null;
+
+    #[ODM\Field]
+    public ?string $name = null;
+
+    #[ODM\Lock]
+    #[ODM\Field(type: 'int')]
+    public ?int $lock = null;
 }
 
 #[ODM\Document]

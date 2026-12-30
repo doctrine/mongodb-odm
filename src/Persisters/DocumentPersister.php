@@ -294,13 +294,7 @@ final class DocumentPersister
         $options = $this->getWriteOptions($options);
         try {
             foreach ($this->queuedUpserts as $oid => $document) {
-                try {
-                    $this->executeUpsert($document, $options);
-                } catch (BulkWriteException $e) {
-                    $this->recordFailedWrite($document, $e);
-
-                    throw $e;
-                }
+                $this->executeUpsert($document, $options);
 
                 $this->uow->recordWrite($document, false);
                 $this->handleCollections($document, $options);
@@ -383,16 +377,23 @@ final class DocumentPersister
 
         assert($this->collection instanceof Collection);
         try {
-            $this->collection->updateOne($criteria, $data, $options);
+            try {
+                $this->collection->updateOne($criteria, $data, $options);
+            } catch (BulkWriteException $e) {
+                if (empty($retry) || strpos($e->getMessage(), 'Mod on _id not allowed') === false) {
+                    throw $e;
+                }
 
-            return;
-        } catch (BulkWriteException $e) {
-            if (empty($retry) || strpos($e->getMessage(), 'Mod on _id not allowed') === false) {
-                throw $e;
+                $this->collection->updateOne($criteria, ['$set' => new stdClass()], $options);
             }
-        }
+        } catch (BulkWriteException $e) {
+            // An upsert does not check the version, so repeating it could overwrite a newer one
+            if ($this->class->isVersioned || ! WriteOutcome::canRepeat($data)) {
+                $this->recordFailedWrite($document, $e);
+            }
 
-        $this->collection->updateOne($criteria, ['$set' => new stdClass()], $options);
+            throw $e;
+        }
     }
 
     /**
@@ -450,7 +451,9 @@ final class DocumentPersister
             try {
                 $result = $this->collection->updateOne($query, $update, $options);
             } catch (BulkWriteException $e) {
-                if (! $this->uow->isSafeToResend($document)) {
+                // The lock check needs the write to modify the document, which a repeated one does not
+                $canRepeat = ! $this->class->isLockable && WriteOutcome::canRepeat($update);
+                if (! $canRepeat && ! $this->uow->isSafeToResend($document)) {
                     $this->recordFailedWrite($document, $e);
                 }
 

@@ -51,8 +51,8 @@ documentation. If you relied on the previous behavior, note these changes:
 - When it is unknown whether a write was applied, for example after a lost
   connection, the next `flush()` throws the new `DocumentsNeedRefreshException`
   until the affected documents are refreshed or detached. Previously, the write
-  was sent again. Updates of versioned documents and deletions are still sent
-  again.
+  was sent again. Deletions, updates of versioned documents, and writes that only
+  set fields, remove fields or add to a set are still sent again.
 - `refresh()` on a document that a failed `flush()` left with pending writes now
   discards all of them, including collection changes. Previously, some could be
   written by the next `flush()`, undoing what another process had written.
