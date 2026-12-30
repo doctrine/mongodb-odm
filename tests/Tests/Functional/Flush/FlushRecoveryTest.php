@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Doctrine\ODM\MongoDB\Tests\Functional\Flush;
 
+use Doctrine\ODM\MongoDB\DocumentManager;
 use Doctrine\ODM\MongoDB\DocumentsNeedRefreshException;
 use Doctrine\ODM\MongoDB\LockException;
 use Doctrine\ODM\MongoDB\Mapping\Attribute as ODM;
@@ -16,7 +17,7 @@ use Documents\Phonenumber;
 use Documents\Strategy;
 use Documents\VersionedUser;
 use MongoDB\BSON\ObjectId;
-use MongoDB\Driver\Command;
+use MongoDB\Client;
 use MongoDB\Driver\Exception\BulkWriteException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Throwable;
@@ -94,6 +95,7 @@ class FlushRecoveryTest extends BaseTestCase
         }
 
         $this->assertFlushFails();
+        $this->disableFailPoints();
 
         $this->dm->remove($user);
         $this->dm->flush();
@@ -145,6 +147,7 @@ class FlushRecoveryTest extends BaseTestCase
 
         $this->createFailPoint('update', times: 2, closeConnection: true);
         $this->assertFlushFails();
+        $this->disableFailPoints();
         $this->dm->flush();
 
         self::assertSame(1, $this->countDocuments(VersionedUser::class, ['username' => 'jmikola', 'version' => 2, 'phonenumbers' => ['$size' => 1]]));
@@ -264,6 +267,14 @@ class FlushRecoveryTest extends BaseTestCase
         self::assertSame(0, $this->countDocuments(ForumUser::class));
     }
 
+    /** A single host ensures that fail points target the server receiving the writes */
+    protected static function createTestDocumentManager(): DocumentManager
+    {
+        $client = new Client(self::getUri(false), [], ['typeMap' => ['root' => 'array', 'document' => 'array']]);
+
+        return DocumentManager::create($client, static::getConfiguration());
+    }
+
     private function persistVersionedUser(): VersionedUser
     {
         $user = new VersionedUser();
@@ -282,14 +293,7 @@ class FlushRecoveryTest extends BaseTestCase
     private function failWithWriteConcernError(string $command): void
     {
         // The write is applied, but the server reports that it may not last
-        $this->dm->getClient()->getManager()->executeCommand('admin', new Command([
-            'configureFailPoint' => 'failCommand',
-            'mode' => ['times' => 1],
-            'data' => [
-                'failCommands' => [$command],
-                'writeConcernError' => ['code' => 64, 'errmsg' => 'waiting for replication timed out'],
-            ],
-        ]));
+        $this->createFailPoint($command, writeConcernError: true);
     }
 
     /** @param class-string<Throwable> $expected */

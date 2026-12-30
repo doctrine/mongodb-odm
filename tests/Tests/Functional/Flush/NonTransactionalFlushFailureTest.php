@@ -13,7 +13,6 @@ use Documents\Phonenumber;
 use Documents\User;
 use Documents\VersionedUser;
 use MongoDB\BSON\ObjectId;
-use MongoDB\Driver\Command;
 use MongoDB\Driver\Exception\BulkWriteException;
 
 /**
@@ -246,6 +245,7 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
 
         $this->createFailPoint('insert', times: 2, closeConnection: true);
         $this->assertFlushFails();
+        $this->disableFailPoints();
 
         $exception = $this->assertFlushFails(DocumentsNeedRefreshException::class);
         self::assertInstanceOf(DocumentsNeedRefreshException::class, $exception);
@@ -297,6 +297,7 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
 
         $this->createFailPoint('update', times: 2, closeConnection: true);
         $this->assertFlushFails();
+        $this->disableFailPoints();
 
         $this->dm->detach($first);
         $this->dm->flush();
@@ -333,6 +334,7 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
 
         $this->createFailPoint('delete', times: 2, closeConnection: true);
         $this->assertFlushFails();
+        $this->disableFailPoints();
 
         $this->dm->flush();
 
@@ -342,14 +344,7 @@ class NonTransactionalFlushFailureTest extends FlushFailureTestCase
     private function failWithWriteConcernError(string $command): void
     {
         // The write is applied, but the server reports that it may not last
-        $this->dm->getClient()->getManager()->executeCommand('admin', new Command([
-            'configureFailPoint' => 'failCommand',
-            'mode' => ['times' => 1],
-            'data' => [
-                'failCommands' => [$command],
-                'writeConcernError' => ['code' => 64, 'errmsg' => 'waiting for replication timed out'],
-            ],
-        ]));
+        $this->createFailPoint($command, writeConcernError: true);
     }
 
     /** @return list<User> */
