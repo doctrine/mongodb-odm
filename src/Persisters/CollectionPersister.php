@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Doctrine\ODM\MongoDB\Persisters;
 
+use Closure;
 use Doctrine\ODM\MongoDB\DocumentManager;
 use Doctrine\ODM\MongoDB\LockException;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
@@ -174,11 +175,10 @@ final class CollectionPersister
         foreach ($setColls as $propertyPath => $coll) {
             $coll->initialize();
             $mapping                   = $coll->getMapping();
-            $setData                   = $this->pb->prepareAssociatedCollectionValue(
+            $setPayload[$propertyPath] = $this->buildPayload(fn () => $this->pb->prepareAssociatedCollectionValue(
                 $coll,
                 CollectionHelper::usesSet($mapping['strategy']),
-            );
-            $setPayload[$propertyPath] = $setData;
+            ));
         }
 
         if (empty($setPayload)) {
@@ -341,7 +341,7 @@ final class CollectionPersister
         $pushAllColls   = array_intersect_key($pathCollsMap, array_flip($pushAllPaths));
         $pushAllPayload = [];
         foreach ($pushAllColls as $propertyPath => $coll) {
-            $pushAllPayload[$propertyPath] = $this->pb->prepareCollectionInsertPayload($coll, $diffsMap[$propertyPath]);
+            $pushAllPayload[$propertyPath] = $this->buildPayload(fn () => $this->pb->prepareCollectionInsertPayload($coll, $diffsMap[$propertyPath]));
         }
 
         if (! empty($pushAllPayload)) {
@@ -350,8 +350,8 @@ final class CollectionPersister
 
         $pushAllColls = array_diff_key($pathCollsMap, array_flip($pushAllPaths));
         foreach ($pushAllColls as $propertyPath => $coll) {
-            $query = ['$push' => [$propertyPath => $this->pb->prepareCollectionInsertPayload($coll, $diffsMap[$propertyPath])]];
-            $this->executeQuery($parent, $query, $options);
+            $payload = $this->buildPayload(fn () => $this->pb->prepareCollectionInsertPayload($coll, $diffsMap[$propertyPath]));
+            $this->executeQuery($parent, ['$push' => [$propertyPath => $payload]], $options);
         }
     }
 
@@ -372,7 +372,7 @@ final class CollectionPersister
 
         $addToSetPayload = [];
         foreach ($addToSetColls as $propertyPath => $coll) {
-            $addToSetPayload[$propertyPath] = $this->pb->prepareCollectionInsertPayload($coll, $diffsMap[$propertyPath]);
+            $addToSetPayload[$propertyPath] = $this->buildPayload(fn () => $this->pb->prepareCollectionInsertPayload($coll, $diffsMap[$propertyPath]));
         }
 
         if (empty($addToSetPayload)) {
@@ -441,6 +441,24 @@ final class CollectionPersister
         if ($class->isVersioned && ! $result->getMatchedCount()) {
             throw LockException::lockFailed($document);
         }
+    }
+
+    /**
+     * Builds part of an update and marks the collections it contains as no longer
+     * pending, as the write that follows stores them.
+     *
+     * @param Closure(): T $callback
+     *
+     * @return T
+     *
+     * @template T
+     */
+    private function buildPayload(Closure $callback): mixed
+    {
+        [$payload, $collections] = $this->pb->build($callback);
+        $this->uow->unscheduleWrittenCollections($collections);
+
+        return $payload;
     }
 
     /**

@@ -31,6 +31,11 @@ changed, for anyone calling it directly despite the annotation:
   replacing it with `[]` — so `isset()`-style checks against the internal
   changeset map now see it as absent afterwards rather than present-but-empty.
 
+## `PersistenceBuilder` no longer unschedules collections
+
+Preparing a value with `PersistenceBuilder` (`@internal`) no longer unschedules
+the collections it contains. The persisters do so when they write the value.
+
 ## `DocumentPersister` has been split up
 
 `DocumentPersister` is `@internal`, but user repositories can reach it through

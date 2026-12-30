@@ -22,6 +22,7 @@ use function array_map;
 use function array_search;
 use function array_values;
 use function assert;
+use function spl_object_id;
 
 /**
  * PersistenceBuilder builds the queries used by the persisters to update and insert
@@ -45,12 +46,43 @@ final class PersistenceBuilder
     private UnitOfWork $uow;
 
     /**
+     * Collections whose contents are part of the values built so far. The prepare*
+     * methods add to it through {@see self::markWritten()}, but only inside
+     * {@see self::build()}.
+     *
+     * @var array<int, PersistentCollectionInterface<array-key, object>>|null
+     */
+    private ?array $writtenCollections = null;
+
+    /**
      * Initializes a new PersistenceBuilder instance.
      */
     public function __construct(DocumentManager $dm, UnitOfWork $uow)
     {
         $this->dm  = $dm;
         $this->uow = $uow;
+    }
+
+    /**
+     * Runs $callback, returning its result along with the collections whose
+     * pending changes are part of the values it built. Building does not
+     * unschedule them: that is up to the caller writing those values.
+     *
+     * @param Closure(): T $callback
+     *
+     * @return array{T, array<int, PersistentCollectionInterface<array-key, object>>}
+     *
+     * @template T
+     */
+    public function build(Closure $callback): array
+    {
+        $this->writtenCollections = [];
+
+        try {
+            return [$callback(), $this->writtenCollections];
+        } finally {
+            $this->writtenCollections = null;
+        }
     }
 
     /**
@@ -327,25 +359,25 @@ final class PersistenceBuilder
      */
     private function applyManyFieldUpdate(array &$updateData, array $mapping, mixed $old, mixed $new): void
     {
-        if (CollectionHelper::isAtomic($mapping['strategy']) && $this->uow->isCollectionScheduledForUpdate($new)) {
+        if (CollectionHelper::isAtomic($mapping['strategy']) && $this->isPendingUpdate($new)) {
             $updateData['$set'][$mapping['name']] = $this->prepareAssociatedCollectionValue($new, true);
 
             return;
         }
 
         // Either the new or the old collection instance for this field (never
-        // both) may carry a pending deletion; whichever one does needs
-        // unscheduling now that this $unset takes care of it instead.
-        if (CollectionHelper::isAtomic($mapping['strategy']) && $this->uow->isCollectionScheduledForDeletion($new)) {
+        // both) may carry a pending deletion; whichever one does is covered
+        // by this $unset.
+        if (CollectionHelper::isAtomic($mapping['strategy']) && $this->isPendingDeletion($new)) {
             $updateData['$unset'][$mapping['name']] = true;
-            $this->unscheduleCollectionDeletion($new);
+            $this->markWritten($new);
 
             return;
         }
 
-        if (CollectionHelper::isAtomic($mapping['strategy']) && $this->uow->isCollectionScheduledForDeletion($old)) {
+        if (CollectionHelper::isAtomic($mapping['strategy']) && $this->isPendingDeletion($old)) {
             $updateData['$unset'][$mapping['name']] = true;
-            $this->unscheduleCollectionDeletion($old);
+            $this->markWritten($old);
 
             return;
         }
@@ -408,11 +440,11 @@ final class PersistenceBuilder
     {
         foreach ($this->uow->getScheduledCollections($document) as $coll) {
             $mapping = $coll->getMapping();
-            if (CollectionHelper::isAtomic($mapping['strategy']) && $this->uow->isCollectionScheduledForUpdate($coll)) {
+            if (CollectionHelper::isAtomic($mapping['strategy']) && $this->isPendingUpdate($coll)) {
                 $updateData['$set'][$mapping['name']] = $this->prepareAssociatedCollectionValue($coll, true);
-            } elseif (CollectionHelper::isAtomic($mapping['strategy']) && $this->uow->isCollectionScheduledForDeletion($coll)) {
+            } elseif (CollectionHelper::isAtomic($mapping['strategy']) && $this->isPendingDeletion($coll)) {
                 $updateData['$unset'][$mapping['name']] = true;
-                $this->unscheduleCollectionDeletion($coll);
+                $this->markWritten($coll);
             }
         }
     }
@@ -573,9 +605,7 @@ final class PersistenceBuilder
      *
      * If $includeNestedCollections is true, nested collections will be included
      * in this prepared value and the option will cascade to all embedded
-     * associations. If any nested PersistentCollections (embed or reference)
-     * within this value were previously scheduled for deletion or update, they
-     * will also be unscheduled.
+     * associations.
      *
      * @param object $embeddedDocument
      * @param bool   $includeNestedCollections
@@ -618,7 +648,7 @@ final class PersistenceBuilder
                         // Skip PersistentCollections already scheduled for deletion
                         if (
                             ! $includeNestedCollections && $rawValue instanceof PersistentCollectionInterface
-                            && $this->uow->isCollectionScheduledForDeletion($rawValue)
+                            && $this->isPendingDeletion($rawValue)
                         ) {
                             break;
                         }
@@ -720,7 +750,7 @@ final class PersistenceBuilder
     }
 
     /**
-     * Returns the collection representation to be stored and unschedules it afterwards.
+     * Returns the collection representation to be stored.
      *
      * @param PersistentCollectionInterface<array-key, object> $coll
      * @param bool                                             $includeNestedCollections
@@ -737,36 +767,33 @@ final class PersistenceBuilder
             $setData = array_values($setData);
         }
 
-        $this->unscheduleCollectionUpdate($coll);
-        $this->unscheduleCollectionDeletion($coll);
+        $this->markWritten($coll);
 
         return $setData;
     }
 
     /** @param PersistentCollectionInterface<array-key, object> $coll */
-    private function unscheduleCollectionDeletion(PersistentCollectionInterface $coll): void
+    private function markWritten(PersistentCollectionInterface $coll): void
     {
-        if (! $this->uow->isCollectionScheduledForDeletion($coll)) {
+        if ($this->writtenCollections === null) {
             return;
         }
 
-        $this->uow->unscheduleCollectionDeletion($coll);
-        $this->uow->onTransactionRollback(function () use ($coll): void {
-            $this->uow->scheduleCollectionDeletion($coll);
-        });
+        $this->writtenCollections[spl_object_id($coll)] = $coll;
     }
 
     /** @param PersistentCollectionInterface<array-key, object> $coll */
-    private function unscheduleCollectionUpdate(PersistentCollectionInterface $coll): void
+    private function isPendingUpdate(PersistentCollectionInterface $coll): bool
     {
-        if (! $this->uow->isCollectionScheduledForUpdate($coll)) {
-            return;
-        }
+        return ! isset($this->writtenCollections[spl_object_id($coll)])
+            && $this->uow->isCollectionScheduledForUpdate($coll);
+    }
 
-        $this->uow->unscheduleCollectionUpdate($coll);
-        $this->uow->onTransactionRollback(function () use ($coll): void {
-            $this->uow->scheduleCollectionUpdate($coll);
-        });
+    /** @param PersistentCollectionInterface<array-key, object> $coll */
+    private function isPendingDeletion(PersistentCollectionInterface $coll): bool
+    {
+        return ! isset($this->writtenCollections[spl_object_id($coll)])
+            && $this->uow->isCollectionScheduledForDeletion($coll);
     }
 
     /**

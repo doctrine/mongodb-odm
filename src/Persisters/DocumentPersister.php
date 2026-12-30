@@ -187,7 +187,8 @@ final class DocumentPersister
         $inserts = [];
         $options = $this->getWriteOptions($options);
         foreach ($this->queuedInserts as $oid => $document) {
-            $data = $this->pb->prepareInsertData($document);
+            [$data, $collections] = $this->pb->build(fn () => $this->pb->prepareInsertData($document));
+            $this->uow->unscheduleWrittenCollections($collections);
 
             // Set the initial version for each insert
             if ($this->class->isVersioned) {
@@ -265,7 +266,8 @@ final class DocumentPersister
         $options['upsert'] = true;
         $criteria          = $this->shardKeyQueryBuilder->getQueryForDocument($document);
 
-        $data = $this->pb->prepareUpsertData($document);
+        [$data, $collections] = $this->pb->build(fn () => $this->pb->prepareUpsertData($document));
+        $this->uow->unscheduleWrittenCollections($collections);
 
         // Set the initial version for each upsert
         if ($this->class->isVersioned) {
@@ -337,7 +339,8 @@ final class DocumentPersister
      */
     public function update(object $document, array $options = []): void
     {
-        $update = $this->pb->prepareUpdateData($document);
+        [$update, $collections] = $this->pb->build(fn () => $this->pb->prepareUpdateData($document));
+        $this->uow->unscheduleWrittenCollections($collections);
 
         $query = $this->shardKeyQueryBuilder->getQueryForDocument($document);
 
