@@ -15,7 +15,7 @@ class UnsetTest extends BaseTestCase
 
     public function testStage(): void
     {
-        $documentPersister = $this->dm->getUnitOfWork()->getDocumentPersister(User::class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister(User::class);
         $unsetStage        = new UnsetStage($this->getTestAggregationBuilder(), $documentPersister, 'id', 'foo', 'bar');
 
         self::assertSame(['$unset' => ['_id', 'foo', 'bar']], $unsetStage->getExpression());

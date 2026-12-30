@@ -233,7 +233,7 @@ EOPHP;
         }
 
         $className      = $class->getName(); // aliases and case sensitivity
-        $documentLoader = $this->uow->getDocumentLoader($className);
+        $documentLoader = $this->dm->getPersisterRegistry()->getDocumentLoader($className);
         $initializer    = $this->createLazyInitializer($class, $documentLoader);
         $proxyClassName = $this->loadProxyClass($class);
 

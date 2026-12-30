@@ -257,12 +257,12 @@ class DocumentRepository implements ObjectRepository, Selectable
     /** @return DocumentPersister<T> */
     protected function getDocumentPersister(): DocumentPersister
     {
-        return $this->uow->getDocumentPersister($this->documentName);
+        return $this->dm->getPersisterRegistry()->getDocumentPersister($this->documentName);
     }
 
     /** @return DocumentLoader<T> */
     protected function getDocumentLoader(): DocumentLoader
     {
-        return $this->uow->getDocumentLoader($this->documentName);
+        return $this->dm->getPersisterRegistry()->getDocumentLoader($this->documentName);
     }
 }

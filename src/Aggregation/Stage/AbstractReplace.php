@@ -25,7 +25,7 @@ abstract class AbstractReplace extends Operator
 
     private function getDocumentPersister(): DocumentPersister
     {
-        return $this->dm->getUnitOfWork()->getDocumentPersister($this->class->name);
+        return $this->dm->getPersisterRegistry()->getDocumentPersister($this->class->name);
     }
 
     /** @return array<string, mixed>|string */

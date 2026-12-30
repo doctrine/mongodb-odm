@@ -277,6 +277,6 @@ class Lookup extends Stage
 
     private function getDocumentPersister(ClassMetadata $class): DocumentPersister
     {
-        return $this->dm->getUnitOfWork()->getDocumentPersister($class->name);
+        return $this->dm->getPersisterRegistry()->getDocumentPersister($class->name);
     }
 }

@@ -33,7 +33,7 @@ class CriteriaPreparerTest extends BaseTestCase
     {
         $metadata = $this->dm->getClassMetadata($class);
 
-        return new CriteriaPreparer($this->dm, $this->uow->getPersistenceBuilder(), $metadata, new CriteriaMerger());
+        return new CriteriaPreparer($this->dm, $this->dm->getPersisterRegistry()->getPersistenceBuilder(), $metadata, new CriteriaMerger());
     }
 
     public function testPrepareFieldNameTranslatesIdentifier(): void

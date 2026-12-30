@@ -247,7 +247,7 @@ final class SchemaManager
     /** @phpstan-return IndexMapping[] */
     private function prepareIndexes(ClassMetadata $class): array
     {
-        $persister  = $this->dm->getUnitOfWork()->getDocumentPersister($class->name);
+        $persister  = $this->dm->getPersisterRegistry()->getDocumentPersister($class->name);
         $indexes    = $class->getIndexes();
         $newIndexes = [];
 
@@ -599,7 +599,7 @@ final class SchemaManager
      */
     private function prepareSearchIndexes(ClassMetadata $class): array
     {
-        $persister  = $this->dm->getUnitOfWork()->getDocumentPersister($class->name);
+        $persister  = $this->dm->getPersisterRegistry()->getDocumentPersister($class->name);
         $indexes    = $class->getSearchIndexes();
         $newIndexes = [];
 

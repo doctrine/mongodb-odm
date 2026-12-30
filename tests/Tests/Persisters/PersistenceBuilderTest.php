@@ -57,7 +57,7 @@ class PersistenceBuilderTest extends BaseTestCase
     {
         parent::setUp();
 
-        $this->pb = $this->dm->getUnitOfWork()->getPersistenceBuilder();
+        $this->pb = $this->dm->getPersisterRegistry()->getPersistenceBuilder();
     }
 
     public function tearDown(): void

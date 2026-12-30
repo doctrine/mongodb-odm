@@ -47,7 +47,7 @@ class DocumentLoaderTest extends BaseTestCase
     {
         $class                = $this->dm->getClassMetadata($className);
         $cm                   = new CriteriaMerger();
-        $criteriaPreparer     = new CriteriaPreparer($this->dm, $this->uow->getPersistenceBuilder(), $class, $cm);
+        $criteriaPreparer     = new CriteriaPreparer($this->dm, $this->dm->getPersisterRegistry()->getPersistenceBuilder(), $class, $cm);
         $shardKeyQueryBuilder = new ShardKeyQueryBuilder($this->dm, $this->uow, $class, $criteriaPreparer);
 
         return new DocumentLoader(

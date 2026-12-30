@@ -665,7 +665,7 @@ class Builder
      */
     public function getQuery(array $options = []): IterableResult
     {
-        $documentPersister = $this->dm->getUnitOfWork()->getDocumentPersister($this->class->name);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($this->class->name);
 
         $query = $this->query;
 

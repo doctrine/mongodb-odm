@@ -537,7 +537,7 @@ class LockTest extends BaseTestCase
         $this->uow->scheduleCollectionUpdate($d->issues);
         self::assertInstanceOf(PersistentCollectionInterface::class, $d->issues);
         $this->expectException(LockException::class);
-        $this->uow->getCollectionPersister()->update($d, [$d->issues], []);
+        $this->dm->getPersisterRegistry()->getCollectionPersister()->update($d, [$d->issues], []);
     }
 
     public function testDeletingCollectionRespectsVersionNumber(): void
@@ -555,7 +555,7 @@ class LockTest extends BaseTestCase
 
         self::assertInstanceOf(PersistentCollectionInterface::class, $d->issues);
         $this->expectException(LockException::class);
-        $this->uow->getCollectionPersister()->delete($d, [$d->issues], []);
+        $this->dm->getPersisterRegistry()->getCollectionPersister()->delete($d, [$d->issues], []);
     }
 }
 

@@ -114,7 +114,7 @@ class DefaultGridFSRepository extends DocumentRepository implements GridFSReposi
         }
 
         $metadataMapping = $this->class->getFieldMappingByDbFieldName('metadata');
-        $metadata        = $this->uow->getPersistenceBuilder()->prepareEmbeddedDocumentValue($metadataMapping, $uploadOptions->metadata, true);
+        $metadata        = $this->dm->getPersisterRegistry()->getPersistenceBuilder()->prepareEmbeddedDocumentValue($metadataMapping, $uploadOptions->metadata, true);
 
         return $options + ['metadata' => (object) $metadata];
     }

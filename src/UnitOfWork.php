@@ -16,9 +16,7 @@ use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
 use Doctrine\ODM\MongoDB\PersistentCollection\PersistentCollectionException;
 use Doctrine\ODM\MongoDB\PersistentCollection\PersistentCollectionInterface;
 use Doctrine\ODM\MongoDB\Persisters\CollectionPersister;
-use Doctrine\ODM\MongoDB\Persisters\PersistenceBuilder;
 use Doctrine\ODM\MongoDB\Proxy\InternalProxy;
-use Doctrine\ODM\MongoDB\Query\CriteriaPreparer;
 use Doctrine\ODM\MongoDB\Query\Query;
 use Doctrine\ODM\MongoDB\Registry\DocumentRegistry;
 use Doctrine\ODM\MongoDB\Registry\PersistenceState;
@@ -228,24 +226,6 @@ final class UnitOfWork implements PropertyChangedListener
      */
     private HydratorFactory $hydratorFactory;
 
-    /**
-     * The document persister instances used to persist document instances.
-     *
-     * @var array<class-string, Persisters\DocumentPersister>
-     * @phpstan-ignore missingType.generics
-     */
-    private array $persisters = [];
-
-    /**
-     * The collection persister instance used to persist changes to collections.
-     */
-    private ?CollectionPersister $collectionPersister = null;
-
-    /**
-     * The persistence builder instance used in DocumentPersisters.
-     */
-    private ?PersistenceBuilder $persistenceBuilder = null;
-
     private LifecycleEventManager $lifecycleEventManager;
 
     private ReflectionService $reflectionService;
@@ -324,22 +304,7 @@ final class UnitOfWork implements PropertyChangedListener
     }
 
     /**
-     * Factory for returning new PersistenceBuilder instances used for preparing data into
-     * queries for insert persistence.
-     *
-     * @internal
-     */
-    public function getPersistenceBuilder(): PersistenceBuilder
-    {
-        if (! $this->persistenceBuilder) {
-            $this->persistenceBuilder = new PersistenceBuilder($this->dm, $this);
-        }
-
-        return $this->persistenceBuilder;
-    }
-
-    /**
-     * Get the document persister instance for the given document name
+     * @deprecated since 2.19, repositories can use {@see DocumentRepository::getDocumentPersister()}
      *
      * @param class-string<T> $documentName
      *
@@ -349,73 +314,17 @@ final class UnitOfWork implements PropertyChangedListener
      */
     public function getDocumentPersister(string $documentName): Persisters\DocumentPersister
     {
-        if (! isset($this->persisters[$documentName])) {
-            $class                           = $this->dm->getClassMetadata($documentName);
-            $pb                              = $this->getPersistenceBuilder();
-            $this->persisters[$documentName] = new Persisters\DocumentPersister($pb, $this->dm, $this, $this->hydratorFactory, $class);
-        }
+        trigger_deprecation('doctrine/mongodb-odm', '2.19', '"%s()" is deprecated.', __METHOD__);
 
-        return $this->persisters[$documentName];
+        return $this->dm->getPersisterRegistry()->getDocumentPersister($documentName);
     }
 
-    /**
-     * Get the CriteriaPreparer instance for the given document name.
-     *
-     * @internal
-     *
-     * @param class-string<T> $documentName
-     *
-     * @return CriteriaPreparer<T>
-     *
-     * @template T of object
-     */
-    public function getCriteriaPreparer(string $documentName): CriteriaPreparer
-    {
-        return $this->getDocumentPersister($documentName)->getCriteriaPreparer();
-    }
-
-    /**
-     * Get the DocumentLoader instance for the given document name.
-     *
-     * @internal
-     *
-     * @param class-string<T> $documentName
-     *
-     * @return Persisters\DocumentLoader<T>
-     *
-     * @template T of object
-     */
-    public function getDocumentLoader(string $documentName): Persisters\DocumentLoader
-    {
-        return $this->getDocumentPersister($documentName)->getDocumentLoader();
-    }
-
-    /**
-     * Get the collection persister instance.
-     */
+    /** @deprecated since 2.19 without replacement */
     public function getCollectionPersister(): CollectionPersister
     {
-        if (! isset($this->collectionPersister)) {
-            $pb                        = $this->getPersistenceBuilder();
-            $this->collectionPersister = new Persisters\CollectionPersister($this->dm, $pb, $this);
-        }
+        trigger_deprecation('doctrine/mongodb-odm', '2.19', '"%s()" is deprecated.', __METHOD__);
 
-        return $this->collectionPersister;
-    }
-
-    /**
-     * Set the document persister instance to use for the given document name
-     *
-     * @internal
-     *
-     * @param class-string<T> $documentName
-     * @phpstan-param Persisters\DocumentPersister<T> $persister
-     *
-     * @template T of object
-     */
-    public function setDocumentPersister(string $documentName, Persisters\DocumentPersister $persister): void
-    {
-        $this->persisters[$documentName] = $persister;
+        return $this->dm->getPersisterRegistry()->getCollectionPersister();
     }
 
     /**
@@ -1428,7 +1337,7 @@ final class UnitOfWork implements PropertyChangedListener
      */
     private function executeInserts(ClassMetadata $class, array $documents, array $options = []): void
     {
-        $persister = $this->getDocumentPersister($class->name);
+        $persister = $this->dm->getPersisterRegistry()->getDocumentPersister($class->name);
 
         foreach ($documents as $document) {
             $persister->addInsert($document);
@@ -1482,7 +1391,7 @@ final class UnitOfWork implements PropertyChangedListener
      */
     private function executeUpserts(ClassMetadata $class, array $documents, array $options = []): void
     {
-        $persister = $this->getDocumentPersister($class->name);
+        $persister = $this->dm->getPersisterRegistry()->getDocumentPersister($class->name);
 
         foreach ($documents as $document) {
             $persister->addUpsert($document);
@@ -1517,7 +1426,7 @@ final class UnitOfWork implements PropertyChangedListener
         }
 
         $className = $class->name;
-        $persister = $this->getDocumentPersister($className);
+        $persister = $this->dm->getPersisterRegistry()->getDocumentPersister($className);
 
         foreach ($documents as $oid => $document) {
             $this->lifecycleEventManager->preUpdate($class, $document, $options['session'] ?? null);
@@ -1544,7 +1453,7 @@ final class UnitOfWork implements PropertyChangedListener
      */
     private function executeDeletions(ClassMetadata $class, array $documents, array $options = []): void
     {
-        $persister = $this->getDocumentPersister($class->name);
+        $persister = $this->dm->getPersisterRegistry()->getDocumentPersister($class->name);
 
         foreach ($documents as $document) {
             if (! $class->isEmbeddedDocument) {
@@ -1893,7 +1802,7 @@ final class UnitOfWork implements PropertyChangedListener
         }
 
         // DB lookup
-        if ($this->getDocumentLoader($class->name)->exists($document)) {
+        if ($this->dm->getPersisterRegistry()->getDocumentLoader($class->name)->exists($document)) {
             return self::STATE_DETACHED;
         }
 
@@ -2395,7 +2304,7 @@ final class UnitOfWork implements PropertyChangedListener
             }
 
             try {
-                $this->getDocumentLoader($class->name)->refresh($document);
+                $this->dm->getPersisterRegistry()->getDocumentLoader($class->name)->refresh($document);
             } catch (MongoDBException $e) {
                 if (
                     ! isset($this->documentsNeedingRefresh[$oid])
@@ -2630,7 +2539,7 @@ final class UnitOfWork implements PropertyChangedListener
                 }
             }
         } elseif (in_array($lockMode, [LockMode::PESSIMISTIC_READ, LockMode::PESSIMISTIC_WRITE])) {
-            $this->getDocumentLoader($class->name)->lock($document, $lockMode);
+            $this->dm->getPersisterRegistry()->getDocumentLoader($class->name)->lock($document, $lockMode);
         }
     }
 
@@ -2648,7 +2557,7 @@ final class UnitOfWork implements PropertyChangedListener
         }
 
         $documentName = $document::class;
-        $this->getDocumentLoader($documentName)->unlock($document);
+        $this->dm->getPersisterRegistry()->getDocumentLoader($documentName)->unlock($document);
     }
 
     /**
@@ -3213,7 +3122,7 @@ final class UnitOfWork implements PropertyChangedListener
             throw PersistentCollectionException::ownerRequiredToLoadCollection();
         }
 
-        $this->getDocumentPersister(get_class($collection->getOwner()))->getCollectionLoader()->loadCollection($collection);
+        $this->dm->getPersisterRegistry()->getDocumentPersister(get_class($collection->getOwner()))->getCollectionLoader()->loadCollection($collection);
         $this->lifecycleEventManager->postCollectionLoad($collection);
     }
 
