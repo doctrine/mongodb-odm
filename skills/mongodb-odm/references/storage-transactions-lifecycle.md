@@ -123,7 +123,7 @@ class User
 }
 ```
 
-Or a separate listener: `$dm->getEventManager()->addEventListener([Events::preUpdate], new MyEventListener());`. Notes: modifying a document inside `preUpdate` requires `$dm->getUnitOfWork()->recomputeSingleDocumentChangeSet($class, $document)`; 2.16's `onClear` args expose `getDocumentClass()`/`clearsAllDocuments()` since `$dm->clear($documentName)` can target one class (that argument is itself deprecated since 2.4 — prefer a plain `clear()`); `documentNotFound` fires when a **proxy** can't initialize, and listeners can call `disableException()`.
+Or a separate listener: `$dm->getEventManager()->addEventListener([Events::preUpdate], new MyEventListener());`. Notes: modifying a document inside `preUpdate` requires `$dm->getUnitOfWork()->recomputeSingleDocumentChangeSet($class, $document)`; 2.16's `onClear` args expose `getDocumentClass()`/`clearsAllDocuments()` since `$dm->clear($documentName)` can target one class (that argument is itself deprecated since 2.4 — prefer a plain `clear()`); `documentNotFound` fires when a **proxy** can't initialize, and listeners can call `disableException()`. `persist()`/`remove()` from a listener that the running flush can no longer act on (e.g. in `postFlush`) is written by the next `flush()`; this is deprecated (2.19) and will throw in 3.0.
 
 ## 9. Schema/Migration Techniques
 

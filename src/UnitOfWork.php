@@ -40,11 +40,14 @@ use function array_filter;
 use function array_intersect_key;
 use function array_key_exists;
 use function array_keys;
+use function array_map;
 use function array_merge;
 use function array_reverse;
+use function array_unique;
 use function array_values;
 use function assert;
 use function call_user_func;
+use function implode;
 use function in_array;
 use function is_array;
 use function is_object;
@@ -220,6 +223,19 @@ final class UnitOfWork implements PropertyChangedListener
 
     private int $commitsInProgress = 0;
 
+    /**
+     * The documents the running flush has got to, per kind of write
+     *
+     * @var array{insert: array<int, object>, upsert: array<int, object>, update: array<int, object>, delete: array<int, object>}
+     */
+    private array $handledRequests = ['insert' => [], 'upsert' => [], 'update' => [], 'delete' => []];
+
+    /** @var array<class-string, array<int, object>> */
+    private array $synchronizationsForNextFlush = [];
+
+    /** @var array<int, object> */
+    private array $orphanRemovalsForNextFlush = [];
+
     private bool $isCommittingTransaction = false;
 
     /** @var list<Closure(): void> */
@@ -376,6 +392,9 @@ final class UnitOfWork implements PropertyChangedListener
                 }
             }
 
+            // Only what is requested from here on is for the next flush
+            $this->synchronizationsForNextFlush = $this->orphanRemovalsForNextFlush = [];
+
             $this->evm->dispatchEvent(Events::onFlush, new Event\OnFlushEventArgs($this->dm));
 
             if ($this->useTransaction($options)) {
@@ -404,21 +423,7 @@ final class UnitOfWork implements PropertyChangedListener
                 }
             }
 
-            $this->documentChangeSets = new SplObjectStorage();
-
-            $this->scheduledDocumentInsertions  =
-            $this->scheduledDocumentUpserts     =
-            $this->scheduledDocumentUpdates     =
-            $this->scheduledDocumentDeletions   =
-            $this->scheduledCollectionUpdates   =
-            $this->scheduledCollectionDeletions =
-            $this->visitedCollections           =
-            $this->scheduledForSynchronization  =
-            $this->orphanRemovals               =
-            $this->documentsNeedingRefresh      =
-            $this->unconfirmedRemovals          =
-            $this->interruptedDocuments         =
-            $this->hasScheduledCollections      = [];
+            $this->discardHandledRequests();
         } catch (Throwable $e) {
             // Keep what was not written pending, and forget what was, so that
             // the next flush sends exactly the former
@@ -434,6 +439,36 @@ final class UnitOfWork implements PropertyChangedListener
             $this->resetWriteOutcomes();
             $this->lifecycleEventManager->clearTransactionalState();
         }
+
+        $this->triggerDeprecationForUnhandledRequests();
+    }
+
+    /**
+     * Whatever a successful flush leaves scheduled was requested too late for
+     * it to write.
+     */
+    private function triggerDeprecationForUnhandledRequests(): void
+    {
+        $documents = $this->scheduledDocumentInsertions
+            + $this->scheduledDocumentUpserts
+            + $this->scheduledDocumentUpdates
+            + $this->scheduledDocumentDeletions
+            + $this->orphanRemovals;
+
+        foreach ($this->scheduledForSynchronization as $scheduled) {
+            $documents += $scheduled;
+        }
+
+        if (! $documents) {
+            return;
+        }
+
+        trigger_deprecation(
+            'doctrine/mongodb-odm',
+            '2.19',
+            'Calling persist() or remove() during a flush() that can no longer write the change is deprecated and will throw in 3.0. Affected classes: %s.',
+            implode(', ', array_unique(array_map(static fn (object $document) => $document::class, $documents))),
+        );
     }
 
     /**
@@ -530,9 +565,75 @@ final class UnitOfWork implements PropertyChangedListener
         return isset($this->unconfirmedRemovals[spl_object_id($document)]);
     }
 
+    /**
+     * Drops everything a successful flush has dealt with. Listeners can call
+     * persist() and remove() while it runs, after it has moved past the point
+     * where it could still write them, so those stay scheduled.
+     */
+    private function discardHandledRequests(): void
+    {
+        $this->scheduledDocumentInsertions = $this->getUnhandledRequests($this->scheduledDocumentInsertions, 'insert');
+        $this->scheduledDocumentUpserts    = $this->getUnhandledRequests($this->scheduledDocumentUpserts, 'upsert');
+        $this->scheduledDocumentUpdates    = $this->getUnhandledRequests($this->scheduledDocumentUpdates, 'update');
+        $this->scheduledDocumentDeletions  = $this->getUnhandledRequests($this->scheduledDocumentDeletions, 'delete');
+        $this->scheduledForSynchronization = $this->synchronizationsForNextFlush;
+        $this->orphanRemovals              = $this->orphanRemovalsForNextFlush;
+
+        $changeSets = new SplObjectStorage();
+        foreach ($this->scheduledDocumentInsertions + $this->scheduledDocumentUpserts + $this->scheduledDocumentUpdates as $document) {
+            if (! isset($this->documentChangeSets[$document])) {
+                continue;
+            }
+
+            $changeSets[$document] = $this->documentChangeSets[$document];
+        }
+
+        $this->documentChangeSets = $changeSets;
+
+        $this->scheduledCollectionUpdates   =
+        $this->scheduledCollectionDeletions =
+        $this->visitedCollections           =
+        $this->documentsNeedingRefresh      =
+        $this->unconfirmedRemovals          =
+        $this->interruptedDocuments         =
+        $this->hasScheduledCollections      = [];
+    }
+
+    /**
+     * @param array<int, object>                  $scheduled
+     * @param 'insert'|'upsert'|'update'|'delete' $kind
+     *
+     * @return array<int, object>
+     */
+    private function getUnhandledRequests(array $scheduled, string $kind): array
+    {
+        // Embedded documents are written by their owner, not on their own
+        return array_filter(
+            array_diff_key($scheduled, $this->handledRequests[$kind]),
+            fn (object $document) => ! $this->dm->getClassMetadata($document::class)->isEmbeddedDocument,
+        );
+    }
+
+    /**
+     * A document persisted while the flush was already writing has no change
+     * set yet, and writing it now would only store its identifier.
+     *
+     * @param array<int, object> $documents
+     *
+     * @return array<int, object>
+     */
+    private function getDocumentsWithComputedChanges(array $documents): array
+    {
+        return array_filter(
+            $documents,
+            fn (object $document) => $this->documentRegistry->getObjectState($document)?->originalData !== null,
+        );
+    }
+
     private function resetWriteOutcomes(): void
     {
-        $this->appliedWrites = $this->appliedDeletions = $this->partialCollectionWrites = $this->transactionWrites = $this->unconfirmedCollections = [];
+        $this->handledRequests = ['insert' => [], 'upsert' => [], 'update' => [], 'delete' => []];
+        $this->appliedWrites   = $this->appliedDeletions = $this->partialCollectionWrites = $this->transactionWrites = $this->unconfirmedCollections = [];
     }
 
     private function settleAppliedWrites(): void
@@ -1324,6 +1425,8 @@ final class UnitOfWork implements PropertyChangedListener
      */
     private function executeInserts(ClassMetadata $class, array $documents, array $options = []): void
     {
+        $this->handledRequests['insert'] += $documents;
+
         $persister = $this->dm->getPersisterRegistry()->getDocumentPersister($class->name);
 
         foreach ($documents as $document) {
@@ -1378,6 +1481,8 @@ final class UnitOfWork implements PropertyChangedListener
      */
     private function executeUpserts(ClassMetadata $class, array $documents, array $options = []): void
     {
+        $this->handledRequests['upsert'] += $documents;
+
         $persister = $this->dm->getPersisterRegistry()->getDocumentPersister($class->name);
 
         foreach ($documents as $document) {
@@ -1408,6 +1513,8 @@ final class UnitOfWork implements PropertyChangedListener
      */
     private function executeUpdates(ClassMetadata $class, array $documents, array $options = []): void
     {
+        $this->handledRequests['update'] += $documents;
+
         if ($class->isReadOnly) {
             return;
         }
@@ -1440,6 +1547,8 @@ final class UnitOfWork implements PropertyChangedListener
      */
     private function executeDeletions(ClassMetadata $class, array $documents, array $options = []): void
     {
+        $this->handledRequests['delete'] += $documents;
+
         $persister = $this->dm->getPersisterRegistry()->getDocumentPersister($class->name);
 
         foreach ($documents as $document) {
@@ -1632,6 +1741,11 @@ final class UnitOfWork implements PropertyChangedListener
     {
         $oid   = spl_object_id($document);
         $class = $this->dm->getClassMetadata($document::class);
+
+        // Removed by a listener right after it was written: it has to be deleted
+        if (isset($this->appliedWrites[$oid])) {
+            unset($this->scheduledDocumentInsertions[$oid], $this->scheduledDocumentUpserts[$oid]);
+        }
 
         // An insert with an unknown outcome may have happened, so a delete has to be sent
         if (
@@ -1847,8 +1961,9 @@ final class UnitOfWork implements PropertyChangedListener
      */
     public function scheduleForSynchronization(object $document): void
     {
-        $class                                                                     = $this->dm->getClassMetadata($document::class);
-        $this->scheduledForSynchronization[$class->name][spl_object_id($document)] = $document;
+        $class                                                                      = $this->dm->getClassMetadata($document::class);
+        $this->scheduledForSynchronization[$class->name][spl_object_id($document)]  = $document;
+        $this->synchronizationsForNextFlush[$class->name][spl_object_id($document)] = $document;
     }
 
     /**
@@ -2565,6 +2680,8 @@ final class UnitOfWork implements PropertyChangedListener
             $this->scheduledCollectionUpdates   =
             $this->scheduledCollectionDeletions =
             $this->orphanRemovals               =
+            $this->synchronizationsForNextFlush =
+            $this->orphanRemovalsForNextFlush   =
             $this->documentsNeedingRefresh      =
             $this->unconfirmedRemovals          =
             $this->interruptedDocuments         =
@@ -2600,7 +2717,8 @@ final class UnitOfWork implements PropertyChangedListener
      */
     public function scheduleOrphanRemoval(object $document): void
     {
-        $this->orphanRemovals[spl_object_id($document)] = $document;
+        $this->orphanRemovals[spl_object_id($document)]             = $document;
+        $this->orphanRemovalsForNextFlush[spl_object_id($document)] = $document;
     }
 
     /**
@@ -2611,7 +2729,7 @@ final class UnitOfWork implements PropertyChangedListener
     public function unscheduleOrphanRemoval(object $document): void
     {
         $oid = spl_object_id($document);
-        unset($this->orphanRemovals[$oid]);
+        unset($this->orphanRemovals[$oid], $this->orphanRemovalsForNextFlush[$oid]);
     }
 
     /**
@@ -3258,12 +3376,12 @@ final class UnitOfWork implements PropertyChangedListener
     /** @phpstan-param CommitOptions $options */
     private function doCommit(array $options): void
     {
-        foreach ($this->getClassesForCommitAction($this->scheduledDocumentUpserts) as $classAndDocuments) {
+        foreach ($this->getClassesForCommitAction($this->getDocumentsWithComputedChanges($this->scheduledDocumentUpserts)) as $classAndDocuments) {
             [$class, $documents] = $classAndDocuments;
             $this->executeUpserts($class, $documents, $options);
         }
 
-        foreach ($this->getClassesForCommitAction($this->scheduledDocumentInsertions) as $classAndDocuments) {
+        foreach ($this->getClassesForCommitAction($this->getDocumentsWithComputedChanges($this->scheduledDocumentInsertions)) as $classAndDocuments) {
             [$class, $documents] = $classAndDocuments;
             $this->executeInserts($class, $documents, $options);
         }

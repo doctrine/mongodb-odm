@@ -537,6 +537,13 @@ Define the ``EventTest`` class with a ``onFlush()`` method:
         }
     }
 
+Listeners that are called during a flush can call ``persist()`` and
+``remove()``. To have a new document written by the running flush, call
+``computeChangeSet()`` for it after ``persist()`` in ``onFlush``. A call that
+the running flush can no longer act on, for example in ``postFlush``, is
+written by the next ``flush()``. This is deprecated and will throw an exception
+in 3.0.
+
 postFlush
 ~~~~~~~~~
 

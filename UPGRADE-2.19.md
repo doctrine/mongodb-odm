@@ -86,6 +86,22 @@ documentation. If you relied on the previous behavior, note these changes:
 - A versioned or lockable document that was already deleted by a write with an
   unknown outcome no longer causes a `LockException` on every later `flush()`.
 
+## `persist()` and `remove()` during a flush are no longer lost
+
+A listener can call `persist()` or `remove()` after `flush()` has moved past the
+point where it could still write the document. Such calls were silently
+discarded, or, without a transaction, stored a new document with only its
+identifier. They are now written by the next `flush()`.
+
+This also applies to a document persisted in `onFlush` without calling
+`computeChangeSet()` for it: it used to be stored incompletely in the running
+flush, and is now stored completely by the next one.
+
+Relying on this is deprecated: a `flush()` that could not write such a call
+triggers a deprecation, and 3.0 will throw instead. Call `persist()` and
+`remove()` before `flush()` or after it returns. To have a new document written
+by the running flush, call `persist()` and `computeChangeSet()` in `onFlush`.
+
 ## `PersistenceBuilder` no longer unschedules collections
 
 Preparing a value with `PersistenceBuilder` (`@internal`) no longer unschedules
