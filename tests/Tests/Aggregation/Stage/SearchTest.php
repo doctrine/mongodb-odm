@@ -1431,6 +1431,6 @@ class SearchTest extends BaseTestCase
     {
         $className ??= CmsArticle::class;
 
-        return new Search($this->getTestAggregationBuilder($className), $this->dm->getUnitOfWork()->getDocumentPersister($className));
+        return new Search($this->getTestAggregationBuilder($className), $this->dm->getPersisterRegistry()->getDocumentPersister($className));
     }
 }

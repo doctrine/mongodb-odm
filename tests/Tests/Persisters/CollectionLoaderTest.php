@@ -46,7 +46,7 @@ class CollectionLoaderTest extends BaseTestCase
             $this->dm,
             $this->uow,
             $this->dm->getHydratorFactory(),
-            new CriteriaPreparer($this->dm, $this->uow->getPersistenceBuilder(), $class, $cm),
+            new CriteriaPreparer($this->dm, $this->dm->getPersisterRegistry()->getPersistenceBuilder(), $class, $cm),
             $cm,
         );
     }

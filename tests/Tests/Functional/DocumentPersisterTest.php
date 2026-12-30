@@ -49,7 +49,7 @@ class DocumentPersisterTest extends BaseTestCase
             $collection->insertOne($document);
         }
 
-        $this->documentPersister = $this->uow->getDocumentPersister($this->class);
+        $this->documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($this->class);
     }
 
     public function testExecuteUpsertShouldNeverReplaceDocuments(): void
@@ -213,7 +213,7 @@ class DocumentPersisterTest extends BaseTestCase
     public function testPrepareQueryOrNewObjWithHashId(array $hashId): void
     {
         $class             = DocumentPersisterTestHashIdDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $value    = ['_id' => $hashId];
         $expected = ['_id' => (object) $hashId];
@@ -226,7 +226,7 @@ class DocumentPersisterTest extends BaseTestCase
     public function testPrepareQueryOrNewObjWithHashIdAndInOperators(array $hashId): void
     {
         $class             = DocumentPersisterTestHashIdDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $value    = ['_id' => ['$exists' => true]];
         $expected = ['_id' => ['$exists' => true]];
@@ -262,7 +262,7 @@ class DocumentPersisterTest extends BaseTestCase
     public function testPrepareQueryOrNewObjWithCustomTypedId(array $expected, array $query): void
     {
         $class             = DocumentPersisterTestDocumentWithCustomId::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
         $this->typeRegistry->register('DocumentPersisterCustomId', new DocumentPersisterCustomIdType());
 
         self::assertEquals(
@@ -277,7 +277,7 @@ class DocumentPersisterTest extends BaseTestCase
         $this->typeRegistry->register('DocumentPersisterCustomId', new DocumentPersisterCustomIdType());
 
         $class             = DocumentPersisterTestDocumentWithReferenceToDocumentWithCustomId::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         ['query' => $query, 'expected' => $expected] = $getTestCase($this->dm);
 
@@ -299,7 +299,7 @@ class DocumentPersisterTest extends BaseTestCase
     public function testPrepareQueryOrNewObjWithSimpleReferenceToTargetDocumentWithNormalIdType(): void
     {
         $class             = DocumentPersisterTestHashIdDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $id = new ObjectId();
 
@@ -417,7 +417,7 @@ class DocumentPersisterTest extends BaseTestCase
     public function testPrepareQueryOrNewObjWithSimpleReferenceToTargetDocumentWithHashIdType(array $hashId): void
     {
         $class             = DocumentPersisterTestDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $value    = ['simpleRef' => $hashId];
         $expected = ['simpleRef' => (object) $hashId];
@@ -453,7 +453,7 @@ class DocumentPersisterTest extends BaseTestCase
     public function testPrepareQueryOrNewObjWithDBRefReferenceToTargetDocumentWithNormalIdType(): void
     {
         $class             = DocumentPersisterTestHashIdDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $id = new ObjectId();
 
@@ -493,7 +493,7 @@ class DocumentPersisterTest extends BaseTestCase
     public function testPrepareQueryOrNewObjWithDBRefReferenceToTargetDocumentWithHashIdType(array $hashId): void
     {
         $class             = DocumentPersisterTestDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $value    = ['complexRef.id' => $hashId];
         $expected = ['complexRef.$id' => (object) $hashId];
@@ -534,7 +534,7 @@ class DocumentPersisterTest extends BaseTestCase
     public function testPrepareQueryOrNewObjWithComplexRefToTargetDocumentFieldWithObjectValue(array $expected, array $query): void
     {
         $class             = DocumentPersisterTestDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         self::assertEquals(
             $expected,
@@ -568,7 +568,7 @@ class DocumentPersisterTest extends BaseTestCase
     public function testPrepareQueryOrNewObjWithEmbeddedReferenceToTargetDocumentWithNormalIdType(): void
     {
         $class             = DocumentPersisterTestHashIdDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $id = new ObjectId();
 
@@ -608,7 +608,7 @@ class DocumentPersisterTest extends BaseTestCase
     public function testPrepareQueryOrNewObjWithEmbeddedReferenceToTargetDocumentWithHashIdType(array $hashId): void
     {
         $class             = DocumentPersisterTestDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $value    = ['embeddedRef.id' => $hashId];
         $expected = ['embeddedRef.id' => (object) $hashId];
@@ -669,7 +669,7 @@ class DocumentPersisterTest extends BaseTestCase
     {
         $this->skipTestIfTransactionalFlushEnabled();
 
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $collection = $this->createMock(Collection::class);
         $collection->expects($this->once())
@@ -690,7 +690,7 @@ class DocumentPersisterTest extends BaseTestCase
     {
         $this->skipTestIfTransactionalFlushDisabled();
 
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $collection = $this->createMock(Collection::class);
         $collection->expects($this->once())
@@ -711,7 +711,7 @@ class DocumentPersisterTest extends BaseTestCase
     {
         $this->skipTestIfTransactionalFlushEnabled();
 
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $collection = $this->createMock(Collection::class);
         $collection->expects($this->once())
@@ -733,7 +733,7 @@ class DocumentPersisterTest extends BaseTestCase
     {
         $this->skipTestIfTransactionalFlushDisabled();
 
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $collection = $this->createMock(Collection::class);
         $collection->expects($this->once())
@@ -755,7 +755,7 @@ class DocumentPersisterTest extends BaseTestCase
     {
         $this->skipTestIfTransactionalFlushEnabled();
 
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $collection = $this->createMock(Collection::class);
         $collection->expects($this->once())
@@ -779,7 +779,7 @@ class DocumentPersisterTest extends BaseTestCase
     {
         $this->skipTestIfTransactionalFlushDisabled();
 
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $collection = $this->createMock(Collection::class);
         $collection->expects($this->once())
@@ -802,7 +802,7 @@ class DocumentPersisterTest extends BaseTestCase
         $this->skipTestIfTransactionalFlushEnabled();
 
         $class             = DocumentPersisterTestDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $collection = $this->createMock(Collection::class);
         $collection->expects($this->once())
@@ -824,7 +824,7 @@ class DocumentPersisterTest extends BaseTestCase
         $this->skipTestIfTransactionalFlushDisabled();
 
         $class             = DocumentPersisterTestDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $collection = $this->createMock(Collection::class);
         $collection->expects($this->once())
@@ -846,7 +846,7 @@ class DocumentPersisterTest extends BaseTestCase
         $this->skipTestIfTransactionalFlushEnabled();
 
         $class             = DocumentPersisterTestDocument::class;
-        $documentPersister = $this->uow->getDocumentPersister($class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister($class);
 
         $collection = $this->createMock(Collection::class);
         $collection->expects($this->once())

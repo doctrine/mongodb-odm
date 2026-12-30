@@ -26,6 +26,8 @@ class NativeLazyObjectFactory implements ProxyFactory
     /** @var WeakMap<object, bool>|null */
     private static ?WeakMap $lazyObjects = null;
 
+    private readonly DocumentManager $dm;
+
     private readonly UnitOfWork $unitOfWork;
     private readonly LifecycleEventManager $lifecycleEventManager;
 
@@ -39,6 +41,7 @@ class NativeLazyObjectFactory implements ProxyFactory
             throw new LogicException('Native lazy objects require PHP 8.4 or higher.');
         }
 
+        $this->dm                    = $documentManager;
         $this->unitOfWork            = $documentManager->getUnitOfWork();
         $this->lifecycleEventManager = new LifecycleEventManager($documentManager, $this->unitOfWork, $documentManager->getEventManager());
     }
@@ -56,7 +59,7 @@ class NativeLazyObjectFactory implements ProxyFactory
             $identifier,
             $metadata,
         ): void {
-            $original = $this->unitOfWork->getDocumentLoader($metadata->name)->load([$metadata->identifier => $identifier], $object);
+            $original = $this->dm->getPersisterRegistry()->getDocumentLoader($metadata->name)->load([$metadata->identifier => $identifier], $object);
 
             if ($object instanceof NotifyPropertyChanged) {
                 $object->addPropertyChangedListener($this->unitOfWork);

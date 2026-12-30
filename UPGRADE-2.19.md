@@ -31,6 +31,20 @@ changed, for anyone calling it directly despite the annotation:
   replacing it with `[]` — so `isset()`-style checks against the internal
   changeset map now see it as absent afterwards rather than present-but-empty.
 
+## Persisters are no longer held by `UnitOfWork`
+
+- `UnitOfWork::getDocumentPersister()` is deprecated. Repositories can keep
+  using the protected `DocumentRepository::getDocumentPersister()` method.
+- `UnitOfWork::getCollectionPersister()` is deprecated without replacement.
+- The `@internal` methods `getPersistenceBuilder()`, `getCriteriaPreparer()`,
+  `getDocumentLoader()` and `setDocumentPersister()` have been removed from
+  `UnitOfWork`.
+
+## Regenerate hydrators
+
+Generated hydrators call `@internal` methods that have moved. If you generate
+hydrator classes ahead of time, generate them again when upgrading.
+
 ## Flushing again after a failed flush
 
 The `DocumentManager` stays usable after `flush()` throws, and several ways of

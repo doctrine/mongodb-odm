@@ -22,7 +22,7 @@ class GH2002Test extends BaseTestCase
         $metadata = $this->dm->getClassMetadata($document::class);
         $this->dm->getUnitOfWork()->computeChangeSet($metadata, $document);
 
-        $data = $this->dm->getUnitOfWork()->getPersistenceBuilder()->prepareInsertData($document);
+        $data = $this->dm->getPersisterRegistry()->getPersistenceBuilder()->prepareInsertData($document);
 
         self::assertArraySubset($expectedReference, $data['parentDocument']);
     }
@@ -67,7 +67,7 @@ class GH2002Test extends BaseTestCase
 
         $this->expectException(MappingException::class);
         $this->expectExceptionMessage($expectedExceptionMessage);
-        $this->dm->getUnitOfWork()->getPersistenceBuilder()->prepareInsertData($document);
+        $this->dm->getPersisterRegistry()->getPersistenceBuilder()->prepareInsertData($document);
     }
 
     public static function getInvalidReferenceData(): array

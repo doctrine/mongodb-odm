@@ -892,7 +892,7 @@ class UnitOfWorkTest extends BaseTestCase
             ->method('insertMany')
             ->with($this->isType('array'), $this->logicalNot($this->arrayHasKey('writeConcern')));
 
-        $documentPersister = $this->uow->getDocumentPersister(ForumUser::class);
+        $documentPersister = $this->dm->getPersisterRegistry()->getDocumentPersister(ForumUser::class);
 
         $reflectionProperty = new ReflectionProperty($documentPersister, 'collection');
         $reflectionProperty->setValue($documentPersister, $collection);

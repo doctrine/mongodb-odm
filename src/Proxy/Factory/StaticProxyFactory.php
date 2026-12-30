@@ -27,12 +27,15 @@ use function count;
  */
 final class StaticProxyFactory implements ProxyFactory
 {
+    private DocumentManager $dm;
+
     private UnitOfWork $uow;
     private LifecycleEventManager $lifecycleEventManager;
     private LazyLoadingGhostFactory $proxyFactory;
 
     public function __construct(DocumentManager $documentManager)
     {
+        $this->dm                    = $documentManager;
         $this->uow                   = $documentManager->getUnitOfWork();
         $this->lifecycleEventManager = new LifecycleEventManager($documentManager, $this->uow, $documentManager->getEventManager());
         $this->proxyFactory          = $documentManager->getConfiguration()->buildGhostObjectFactory();
@@ -48,7 +51,7 @@ final class StaticProxyFactory implements ProxyFactory
      */
     public function getProxy(ClassMetadata $metadata, $identifier): GhostObjectInterface
     {
-        $documentLoader = $this->uow->getDocumentLoader($metadata->getName());
+        $documentLoader = $this->dm->getPersisterRegistry()->getDocumentLoader($metadata->getName());
 
         $ghostObject = $this
             ->proxyFactory

@@ -97,7 +97,7 @@ final class DocumentPersister
         ?CriteriaMerger $cm = null,
     ) {
         $this->cm                   = $cm ?: new CriteriaMerger();
-        $this->cp                   = $this->uow->getCollectionPersister();
+        $this->cp                   = $this->dm->getPersisterRegistry()->getCollectionPersister();
         $this->criteriaPreparer     = new CriteriaPreparer($this->dm, $this->pb, $this->class, $this->cm);
         $this->collectionLoader     = new CollectionLoader($this->dm, $this->uow, $this->hydratorFactory, $this->criteriaPreparer, $this->cm);
         $this->shardKeyQueryBuilder = new ShardKeyQueryBuilder($this->dm, $this->uow, $this->class, $this->criteriaPreparer);

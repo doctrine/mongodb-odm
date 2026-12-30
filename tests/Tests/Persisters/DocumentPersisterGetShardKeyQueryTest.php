@@ -23,7 +23,7 @@ class DocumentPersisterGetShardKeyQueryTest extends BaseTestCase
      */
     private function getShardKeyQueryBuilder(string $className): array
     {
-        $persister            = $this->uow->getDocumentPersister($className);
+        $persister            = $this->dm->getPersisterRegistry()->getDocumentPersister($className);
         $property             = new ReflectionProperty($persister, 'shardKeyQueryBuilder');
         $shardKeyQueryBuilder = $property->getValue($persister);
 

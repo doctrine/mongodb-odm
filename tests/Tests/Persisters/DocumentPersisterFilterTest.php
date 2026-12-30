@@ -14,7 +14,7 @@ class DocumentPersisterFilterTest extends BaseTestCase
 {
     public function testAddFilterToPreparedQuery(): void
     {
-        $persister        = $this->uow->getDocumentPersister(User::class);
+        $persister        = $this->dm->getPersisterRegistry()->getDocumentPersister(User::class);
         $filterCollection = $this->dm->getFilterCollection();
 
         $filterCollection->enable('testFilter');

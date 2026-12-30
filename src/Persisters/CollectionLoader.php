@@ -168,7 +168,7 @@ final class CollectionLoader
                 $this->dm->getFilterCollection()->getFilterCriteria($class),
                 $mapping['criteria'] ?? [],
             );
-            $criteria        = $this->uow->getCriteriaPreparer($className)->prepareQueryOrNewObj($criteria);
+            $criteria        = $this->dm->getPersisterRegistry()->getCriteriaPreparer($className)->prepareQueryOrNewObj($criteria);
 
             $options = [];
             if (isset($mapping['sort'])) {
@@ -239,7 +239,7 @@ final class CollectionLoader
             $this->dm->getFilterCollection()->getFilterCriteria($targetClass),
             $mapping['criteria'] ?? [],
         );
-        $criteria = $this->uow->getCriteriaPreparer($mapping['targetDocument'])->prepareQueryOrNewObj($criteria);
+        $criteria = $this->dm->getPersisterRegistry()->getCriteriaPreparer($mapping['targetDocument'])->prepareQueryOrNewObj($criteria);
         $qb       = $this->dm->createQueryBuilder($mapping['targetDocument'])
             ->setQueryArray($criteria);
 

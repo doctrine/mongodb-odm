@@ -215,7 +215,7 @@ class VectorSearchTest extends UnitTestCase
     private function createVectorSearchStage(string $className = User::class): array
     {
         return [
-            new VectorSearch($builder = $this->getTestAggregationBuilder($className), $this->dm->getUnitOfWork()->getDocumentPersister($className)),
+            new VectorSearch($builder = $this->getTestAggregationBuilder($className), $this->dm->getPersisterRegistry()->getDocumentPersister($className)),
             $builder,
         ];
     }

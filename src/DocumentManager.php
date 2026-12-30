@@ -9,6 +9,7 @@ use Doctrine\ODM\MongoDB\Hydrator\HydratorFactory;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadataFactoryInterface;
 use Doctrine\ODM\MongoDB\Mapping\MappingException;
+use Doctrine\ODM\MongoDB\Persisters\PersisterRegistry;
 use Doctrine\ODM\MongoDB\Proxy\Factory\LazyGhostProxyFactory;
 use Doctrine\ODM\MongoDB\Proxy\Factory\NativeLazyObjectFactory;
 use Doctrine\ODM\MongoDB\Proxy\Factory\ProxyFactory;
@@ -144,6 +145,8 @@ class DocumentManager implements ObjectManager
 
     private DocumentRegistry $documentRegistry;
 
+    private readonly PersisterRegistry $persisterRegistry;
+
     private ?TypeGuesser $typeGuesser = null;
 
     /**
@@ -202,7 +205,10 @@ class DocumentManager implements ObjectManager
             $this->config->getAutoGenerateHydratorClasses(),
         );
 
-        $this->unitOfWork    = new UnitOfWork($this, $this->eventManager, $this->hydratorFactory);
+        $this->unitOfWork = new UnitOfWork($this, $this->eventManager, $this->hydratorFactory);
+
+        $this->persisterRegistry = new PersisterRegistry($this, $this->unitOfWork, $this->hydratorFactory);
+
         $this->schemaManager = new SchemaManager($this, $this->metadataFactory);
         $this->proxyFactory  = match (true) {
             $this->config->isNativeLazyObjectEnabled() => new NativeLazyObjectFactory($this),
@@ -738,6 +744,12 @@ class DocumentManager implements ObjectManager
         }
 
         $this->unitOfWork->clear($objectName);
+    }
+
+    /** @internal */
+    public function getPersisterRegistry(): PersisterRegistry
+    {
+        return $this->persisterRegistry;
     }
 
     /**
