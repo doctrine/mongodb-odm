@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Doctrine\ODM\MongoDB;
 
+use Closure;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\Common\EventManager;
@@ -43,6 +44,7 @@ use function array_filter;
 use function array_intersect_key;
 use function array_key_exists;
 use function array_merge;
+use function array_reverse;
 use function assert;
 use function call_user_func;
 use function get_class;
@@ -246,6 +248,14 @@ final class UnitOfWork implements PropertyChangedListener
     private ReflectionService $reflectionService;
 
     private int $commitsInProgress = 0;
+
+    private bool $isCommittingTransaction = false;
+
+    /** @var list<Closure(): void> */
+    private array $transactionCommitCallbacks = [];
+
+    /** @var list<Closure(): void> */
+    private array $transactionRollbackCallbacks = [];
 
     private readonly ChangeSetComputer $changeSetComputer;
 
@@ -1245,7 +1255,14 @@ final class UnitOfWork implements PropertyChangedListener
                 $persister->delete($document, $options);
             }
 
+            $objectState = $this->documentRegistry->getObjectState($document);
             $this->documentRegistry->stopTracking($class, $document);
+
+            if ($objectState !== null) {
+                $this->onTransactionRollback(function () use ($class, $document, $objectState): void {
+                    $this->documentRegistry->restore($class, $document, $objectState);
+                });
+            }
 
             // Clear snapshot information for any referenced PersistentCollection
             // http://www.doctrine-project.org/jira/browse/MODM-95
@@ -1259,7 +1276,8 @@ final class UnitOfWork implements PropertyChangedListener
                     continue;
                 }
 
-                $value->clearSnapshot();
+                // A cleared snapshot can not be restored, so wait until the deletion is permanent
+                $this->onTransactionCommit($value->clearSnapshot(...));
             }
 
             $this->lifecycleEventManager->postRemove($class, $document, $options['session'] ?? null);
@@ -3114,6 +3132,64 @@ final class UnitOfWork implements PropertyChangedListener
      */
     private function withTransaction(Session $session, callable $callback, array $transactionOptions = []): void
     {
+        $this->isCommittingTransaction = true;
+
+        try {
+            $this->runTransaction($session, $callback, $transactionOptions);
+
+            foreach ($this->transactionCommitCallbacks as $commitCallback) {
+                $commitCallback();
+            }
+        } finally {
+            $this->isCommittingTransaction      = false;
+            $this->transactionCommitCallbacks   = [];
+            $this->transactionRollbackCallbacks = [];
+        }
+    }
+
+    /**
+     * Registers a callback that reverts a change made to in-memory state while
+     * writing, in case the transaction containing that write is not committed.
+     * Does nothing outside of a transactional flush.
+     *
+     * @internal
+     *
+     * @param Closure(): void $callback
+     */
+    public function onTransactionRollback(Closure $callback): void
+    {
+        if (! $this->isCommittingTransaction) {
+            return;
+        }
+
+        $this->transactionRollbackCallbacks[] = $callback;
+    }
+
+    /** @param Closure(): void $callback */
+    private function onTransactionCommit(Closure $callback): void
+    {
+        if (! $this->isCommittingTransaction) {
+            $callback();
+
+            return;
+        }
+
+        $this->transactionCommitCallbacks[] = $callback;
+    }
+
+    private function revertUncommittedChanges(): void
+    {
+        foreach (array_reverse($this->transactionRollbackCallbacks) as $rollbackCallback) {
+            $rollbackCallback();
+        }
+
+        $this->transactionCommitCallbacks   = [];
+        $this->transactionRollbackCallbacks = [];
+    }
+
+    /** @param array<string, mixed> $transactionOptions */
+    private function runTransaction(Session $session, callable $callback, array $transactionOptions): void
+    {
         $numAttempts = 0;
 
         while (true) {
@@ -3123,6 +3199,8 @@ final class UnitOfWork implements PropertyChangedListener
                 $numAttempts++;
                 call_user_func($callback, $session);
             } catch (Throwable $e) {
+                $this->revertUncommittedChanges();
+
                 if ($session->isInTransaction()) {
                     $session->abortTransaction();
                 }
@@ -3155,6 +3233,8 @@ final class UnitOfWork implements PropertyChangedListener
                         // Retry committing the transaction
                         continue;
                     }
+
+                    $this->revertUncommittedChanges();
 
                     if (
                         $e->hasErrorLabel('TransientTransactionError') &&
