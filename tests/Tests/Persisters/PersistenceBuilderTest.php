@@ -443,9 +443,9 @@ class PersistenceBuilderTest extends BaseTestCase
 
         self::assertTrue($this->uow->isCollectionScheduledForDeletion($oldCollection));
 
-        $data = $this->pb->prepareUpdateData($book);
+        [$data, $collections] = $this->pb->build(fn () => $this->pb->prepareUpdateData($book));
         self::assertTrue($data['$unset']['chapters']);
-        self::assertFalse($this->uow->isCollectionScheduledForDeletion($oldCollection));
+        self::assertContains($oldCollection, $collections);
     }
 
     public function testPrepareUpdateDataEmbedManyNonAtomicStrategyDiffsPerElement(): void
@@ -493,9 +493,9 @@ class PersistenceBuilderTest extends BaseTestCase
 
         self::assertTrue($this->uow->isCollectionScheduledForDeletion($book->chapters));
 
-        $data = $this->pb->prepareUpdateData($book);
+        [$data, $collections] = $this->pb->build(fn () => $this->pb->prepareUpdateData($book));
         self::assertTrue($data['$unset']['chapters']);
-        self::assertFalse($this->uow->isCollectionScheduledForDeletion($book->chapters));
+        self::assertContains($book->chapters, $collections);
     }
 
     public function testPrepareUpdateDataAppliesScheduledCollectionUpdateNotInChangeSet(): void
@@ -522,9 +522,9 @@ class PersistenceBuilderTest extends BaseTestCase
 
         $this->uow->scheduleCollectionDeletion($book->chapters);
 
-        $data = $this->pb->prepareUpdateData($book);
+        [$data, $collections] = $this->pb->build(fn () => $this->pb->prepareUpdateData($book));
         self::assertTrue($data['$unset']['chapters']);
-        self::assertFalse($this->uow->isCollectionScheduledForDeletion($book->chapters));
+        self::assertContains($book->chapters, $collections);
     }
 
     public function testPrepareUpsertDataNonNullableNullFieldIsOmittedEntirely(): void
@@ -604,6 +604,22 @@ class PersistenceBuilderTest extends BaseTestCase
         $data = $this->pb->prepareUpsertData($book);
         self::assertCount(1, $data['$set']['chapters']);
         self::assertSame('Chapter One', $data['$set']['chapters'][0]['name']);
+    }
+
+    public function testBuildingValuesDoesNotUnscheduleCollections(): void
+    {
+        $book = new Book();
+        $book->chapters->add(new Chapter('Chapter One'));
+        $this->dm->persist($book);
+        $this->uow->computeChangeSets();
+
+        self::assertInstanceOf(PersistentCollectionInterface::class, $book->chapters);
+
+        [$data, $collections] = $this->pb->build(fn () => $this->pb->prepareInsertData($book));
+
+        self::assertContains($book->chapters, $collections);
+        self::assertTrue($this->uow->isCollectionScheduledForUpdate($book->chapters));
+        self::assertEquals($data, $this->pb->prepareInsertData($book));
     }
 
     public function testPrepareInsertDataResolvesMappedDiscriminatorValue(): void

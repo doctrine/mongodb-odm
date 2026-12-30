@@ -2518,6 +2518,35 @@ final class UnitOfWork implements PropertyChangedListener
     }
 
     /**
+     * Unschedules collections whose pending changes are part of a write, until
+     * a transaction containing that write turns out not to be committed.
+     *
+     * @internal
+     *
+     * @param array<PersistentCollectionInterface<array-key, object>> $collections
+     */
+    public function unscheduleWrittenCollections(array $collections): void
+    {
+        foreach ($collections as $coll) {
+            if ($this->isCollectionScheduledForDeletion($coll)) {
+                $this->unscheduleCollectionDeletion($coll);
+                $this->onTransactionRollback(function () use ($coll): void {
+                    $this->scheduleCollectionDeletion($coll);
+                });
+            }
+
+            if (! $this->isCollectionScheduledForUpdate($coll)) {
+                continue;
+            }
+
+            $this->unscheduleCollectionUpdate($coll);
+            $this->onTransactionRollback(function () use ($coll): void {
+                $this->scheduleCollectionUpdate($coll);
+            });
+        }
+    }
+
+    /**
      * Schedules a collection for update when this UnitOfWork commits.
      *
      * @internal
