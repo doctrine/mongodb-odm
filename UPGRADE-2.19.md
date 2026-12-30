@@ -31,6 +31,15 @@ changed, for anyone calling it directly despite the annotation:
   replacing it with `[]` — so `isset()`-style checks against the internal
   changeset map now see it as absent afterwards rather than present-but-empty.
 
+## Flushing again after a failed flush
+
+- Without a transaction, `flush()` no longer sends the writes that an earlier,
+  failed `flush()` already applied. Those documents don't dispatch their
+  `post*` events a second time.
+- When it is unknown whether a write was applied, for example after a lost
+  connection, the next `flush()` throws `DocumentsNeedRefreshException` until
+  the affected documents are refreshed or detached.
+
 ## `PersistenceBuilder` no longer unschedules collections
 
 Preparing a value with `PersistenceBuilder` (`@internal`) no longer unschedules

@@ -9,9 +9,11 @@ use Doctrine\ODM\MongoDB\DocumentManager;
 use Doctrine\ODM\MongoDB\LockException;
 use Doctrine\ODM\MongoDB\Mapping\ClassMetadata;
 use Doctrine\ODM\MongoDB\PersistentCollection\PersistentCollectionInterface;
+use Doctrine\ODM\MongoDB\Persisters\Write\WriteOutcome;
 use Doctrine\ODM\MongoDB\UnitOfWork;
 use Doctrine\ODM\MongoDB\Utility\CollectionHelper;
 use LogicException;
+use MongoDB\Driver\Exception\BulkWriteException;
 use UnexpectedValueException;
 
 use function array_diff_key;
@@ -437,10 +439,22 @@ final class CollectionPersister
         }
 
         $collection = $this->dm->getDocumentCollection($className);
-        $result     = $collection->updateOne($query, $newObj, $options);
+
+        try {
+            $result = $collection->updateOne($query, $newObj, $options);
+        } catch (BulkWriteException $e) {
+            if (WriteOutcome::isUnknown($e)) {
+                $this->uow->recordUnknownWrite($document);
+            }
+
+            throw $e;
+        }
+
         if ($class->isVersioned && ! $result->getMatchedCount()) {
             throw LockException::lockFailed($document);
         }
+
+        $this->uow->recordCollectionWrite($document);
     }
 
     /**

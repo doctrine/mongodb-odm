@@ -70,6 +70,35 @@ needs to be told about the session to be used. This does not only apply to write
 that need to see the transaction state. If a session is given in a lifecycle event, this session should always be used
 regardless of whether a transaction is active or not.
 
+Flushing Again After a Failure
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. note::
+    This behavior was introduced in MongoDB ODM 2.19.
+
+When ``flush`` throws an exception, the ``DocumentManager`` remains usable and calling ``flush`` again sends the
+changes that were not written. Without a transaction, writes made before the failing one stay in the database and are
+not sent again. With a transaction, nothing was written, so all changes are sent again.
+
+Sometimes it is impossible to tell whether a write was applied: the connection was lost before the server replied, the
+server could not satisfy the write concern, or the result of committing a transaction is unknown. It is also unknown
+what remains to be written when only some of the operations needed to update a collection succeeded. The next call to
+``flush`` then throws a ``Doctrine\ODM\MongoDB\DocumentsNeedRefreshException`` without writing anything, until you
+refresh or detach the affected documents:
+
+.. code-block:: php
+
+    try {
+        $dm->flush();
+    } catch (DocumentsNeedRefreshException $exception) {
+        foreach ($exception->getDocuments() as $document) {
+            // Loads what is in the database, discarding the pending changes of the document
+            $dm->refresh($document);
+        }
+    }
+
+Refreshing a document that turns out not to have been inserted keeps it scheduled for insertion. Deletions do not need
+a refresh, as they are sent again.
 
 Other Concurrency Controls
 --------------------------

@@ -201,6 +201,7 @@ abstract class BaseTestCase extends UnitTestCase
         int $errorCode = 192, // FailPointEnabled
         ?array $errorLabels = null,
         int $skip = 0,
+        bool $closeConnection = false,
     ): void {
         try {
             $this->dm->getClient()->getManager()->executeCommand(
@@ -209,11 +210,10 @@ abstract class BaseTestCase extends UnitTestCase
                     'configureFailPoint' => 'failCommand',
                     // When skipping commands, every later one fails until the fail point is disabled
                     'mode'               => $skip ? ['skip' => $skip] : ['times' => $times],
-                    'data' => [
+                    'data' => ['failCommands' => [$failCommand]] + ($closeConnection ? ['closeConnection' => true] : [
                         'errorCode' => $errorCode,
                         'errorLabels' => $errorLabels ?? ($transient ? ['TransientTransactionError'] : []),
-                        'failCommands' => [$failCommand],
-                    ],
+                    ]),
                 ]),
             );
             $this->disableFailPoints = true;
