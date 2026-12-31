@@ -154,7 +154,7 @@ Type::overrideType('date_immutable', DateTimeWithTimezoneType::class);     // er
 Type::registerType('date_immutable', DateTimeWithTimezoneType::class);     // no check
 ```
 
-`convertToDatabaseValue()` is never called for `NULL` values, and `UnitOfWork` never passes unchanged values to it. You can also register a type keyed by a value-object's FQCN, letting ODM auto-select it and letting you omit `type` in `#[Field]` entirely.
+`convertToDatabaseValue()` is never called for `NULL` values, and `UnitOfWork` never passes unchanged values to it. Both conversion methods may receive a value already in the target representation; return it unchanged so conversion is idempotent, as the built-in types do. You can also register a type keyed by a value-object's FQCN, letting ODM auto-select it and letting you omit `type` in `#[Field]` entirely.
 
 ## 5. Inheritance
 

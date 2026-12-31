@@ -35,9 +35,13 @@ a ``DateTimeImmutable`` when the data is read from the database.
         // This trait provides default closureToPHP used during data hydration
         use ClosureToPHP;
 
-        /** @param array{utc: UTCDateTime, tz: string} $value */
+        /** @param array{utc: UTCDateTime, tz: string}|DateTimeImmutable $value */
         public function convertToPHPValue($value): DateTimeImmutable
         {
+            if ($value instanceof DateTimeImmutable) {
+                return $value;
+            }
+
             if (!isset($value['utc'], $value['tz'])) {
                 throw new RuntimeException('Database value cannot be converted to date with timezone. Expected array with "utc" and "tz" keys.');
             }
@@ -53,6 +57,10 @@ a ``DateTimeImmutable`` when the data is read from the database.
         /** @return array{utc: UTCDateTime, tz: string} */
         public function convertToDatabaseValue($value): array
         {
+            if (is_array($value) && isset($value['utc'], $value['tz'])) {
+                return $value;
+            }
+
             if (!$value instanceof DateTimeImmutable) {
                 throw new \RuntimeException(
                     sprintf(
@@ -77,6 +85,12 @@ Restrictions to keep in mind:
 -
    The ``UnitOfWork`` never passes values to the database convert
    method that did not change in the request.
+-
+   ``convertToPHPValue()`` may be called with a value that is already in
+   its PHP representation, and ``convertToDatabaseValue()`` may be called
+   with a value that is already in its database representation. Handle
+   both gracefully and return the value unchanged, as the built-in types
+   do: conversion should be idempotent.
 
 When you have implemented the type you still need to let Doctrine
 know about it. You can create a ``TypeRegistry`` and inject it into the
@@ -194,8 +208,8 @@ Example Implementation (using ``Money\Money``)::
 
         public function convertToPHPValue(mixed $value): ?Money
         {
-            if (null === $value) {
-                return null;
+            if (null === $value || $value instanceof Money) {
+                return $value;
             }
 
             if (is_array($value) && isset($value['amount'], $value['currency'])) {
@@ -209,6 +223,10 @@ Example Implementation (using ``Money\Money``)::
         {
             if (null === $value) {
                 return null;
+            }
+
+            if (is_array($value) && isset($value['amount'], $value['currency'])) {
+                return $value;
             }
 
             if ($value instanceof Money) {

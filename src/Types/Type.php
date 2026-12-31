@@ -57,6 +57,10 @@ abstract class Type
      * Converts a value from its PHP representation to its database representation
      * of this type.
      *
+     * Implementations should also handle being given a value that is already
+     * in its database representation, returning it unchanged, as the built-in
+     * types do. Conversion should be idempotent.
+     *
      * @param mixed $value The value to convert.
      *
      * @return mixed The database representation of the value.
@@ -69,6 +73,11 @@ abstract class Type
     /**
      * Converts a value from its database representation to its PHP representation
      * of this type.
+     *
+     * This method may also be called with a value that is already in its PHP
+     * representation. Implementations should handle that gracefully and return
+     * the value unchanged, as the built-in types do. Conversion should be
+     * idempotent.
      *
      * @param mixed $value The value to convert.
      *
