@@ -3,9 +3,9 @@ name: "Coding Standards"
 
 on:
   pull_request:
+  push:
     branches:
       - "*.x"
-  push:
 
 jobs:
   coding-standards:

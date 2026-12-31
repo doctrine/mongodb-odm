@@ -2,9 +2,9 @@ name: "Atlas CI"
 
 on:
   pull_request:
+  push:
     branches:
       - "*.x"
-  push:
 
 jobs:
   atlas-local:
