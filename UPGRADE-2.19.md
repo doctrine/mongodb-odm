@@ -1,10 +1,5 @@
 # UPGRADE FROM 2.18 to 2.19
 
-## Criteria ordering in document repositories
-
-`DocumentRepository::matching()` no longer triggers a deprecation when it reads
-sort directions from Doctrine Collections 2.2 or later in the 2.x series.
-
 ## New `ChangeSets\ChangeSet` value object
 
 `UnitOfWork::getChangeSet(object $document): ChangeSet` is a new method

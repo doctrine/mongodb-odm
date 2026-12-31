@@ -245,8 +245,8 @@ class DocumentRepository implements ObjectRepository, Selectable
             $queryBuilder->skip($criteria->getFirstResult());
         }
 
-        // Collections 2.2 introduced Order and deprecated getOrderings().
-        // Collections 3.1 restores getOrderings() without the old ASC constant.
+        // Collections 2.2 deprecated getOrderings() in favor of orderings().
+        // Collections 3.1 deprecates orderings() and restores getOrderings().
         $orderings = defined(Criteria::class . '::ASC') && enum_exists(Order::class)
             ? array_map(static fn (Order $order): string => $order->value, $criteria->orderings())
             : $criteria->getOrderings();
