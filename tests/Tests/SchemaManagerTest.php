@@ -1567,7 +1567,7 @@ EOT;
                     'weights' => ['b' => 1, 'c' => 2],
                 ],
                 'documentIndex' => [
-                    'keys' => ['a' => -1, 'b' => 'text', 'c' => 'text',  'd' => 1],
+                    'keys' => ['a' => -1, 'b' => 'text', 'c' => 'text', 'd' => 1],
                     'options' => ['weights' => ['b' => 1, 'c' => 2]],
                 ],
             ],
