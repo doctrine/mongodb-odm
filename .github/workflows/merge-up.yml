@@ -1,0 +1,30 @@
+name: "Merge up"
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: "write"
+  pull-requests: "write"
+
+concurrency:
+  group: "merge-up-${{ github.ref }}"
+
+jobs:
+  merge-up:
+    name: "Create merge up pull request"
+    runs-on: "ubuntu-24.04"
+
+    steps:
+      - name: "Checkout"
+        uses: "actions/checkout@v7"
+        with:
+          fetch-depth: 0
+
+      - name: "Create pull request"
+        uses: "alcaeus/automatic-merge-up-action@1.2.0"
+        env:
+          GH_TOKEN: "${{ github.token }}"
+        with:
+          ref: "${{ github.ref_name }}"
+          branchNamePattern: "<major>.<minor>.x"
