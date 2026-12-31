@@ -48,8 +48,9 @@ Note that the document registry is also an implementation detail of the ODM not
 designed for public use, and is thus marked as `@internal`. We do not provide
 backward compatibility guarantees for internal code.
 
-`UnitOfWork::size()` is replaced by `DocumentRegistry::count()` (the class
-implements `Countable`, so `count($registry)` also works).
+`UnitOfWork::size()` has no replacement. Although it was marked `@internal`,
+earlier versions of the documentation suggested calling it to check the number
+of managed documents; remove any such calls.
 
 Note that `getParentAssociation()` now returns a
 `Doctrine\ODM\MongoDB\Registry\ParentAssociation` object (with `mapping`,
