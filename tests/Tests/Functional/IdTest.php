@@ -254,8 +254,8 @@ class IdTest extends BaseTestCase
 
         return [
             // boolean
-            ['bool', 'none', true,  true, 'boolean'],
-            ['bool', 'none', 1,  true, 'boolean'],
+            ['bool', 'none', true, true, 'boolean'],
+            ['bool', 'none', 1, true, 'boolean'],
             ['bool', 'none', false, false, 'boolean'],
 
             // integer
